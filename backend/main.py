@@ -60,14 +60,18 @@ def ingest(topic,payload,qos=None):
         return feed.record(topic,None,"Invalid telemetry schema",qos=qos)
     device=store.read(tenant,"device",f,m,1)
     reason=None
-    if not device:
-        reason="Unregistered machine"
-    elif store.archived(tenant,f,m):
-        reason="Archived equipment"
-    elif s.machine_id!=m or s.device_id!=device[0]["body"]["device_id"] or s.machine_type!=device[0]["body"]["profile"]:
+    if s.machine_id!=m or f==identity.ORG:
         reason="Registration mismatch"
     elif s.timestamp>time.time()+5 or s.timestamp<1:
         reason="Invalid timestamp"
+    elif not device:
+        candidate=dict(factory=f,machine=m,device_id=s.device_id,profile=s.machine_type)
+        store.put(tenant,f,m,"discovery",candidate,f"{s.device_id}:{s.machine_type}")
+        reason="Pending admin approval"
+    elif store.archived(tenant,f,m):
+        reason="Archived equipment"
+    elif s.device_id!=device[0]["body"]["device_id"] or s.machine_type!=device[0]["body"]["profile"]:
+        reason="Registration mismatch"
     if reason:
         return feed.record(topic,s.device_id,reason,qos=qos)
     data=s.model_dump()

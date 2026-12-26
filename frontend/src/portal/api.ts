@@ -91,6 +91,13 @@ export type Asset = {
   reviews: Entry<Review>[];
 };
 export type Data = {
+  discoveries: {
+    factory: string;
+    machine: string;
+    device_id: string;
+    profile: string;
+    first_seen: number;
+  }[];
   role: "admin" | "developer" | "customer" | "financier";
   organisation?: Company;
   organisations: Company[];

@@ -11,14 +11,16 @@ if(host){
   broker.authenticate=(client,user,password,done)=>{
     if(!client.conn.encrypted) return done(null,true)
     const valid=user==='simulator' && password?.length===secret.length &&
-      timingSafeEqual(password,secret) && client.id==='linux-cnc' && !client.will
+      timingSafeEqual(password,secret) && /^linux-cnc(?:-[a-zA-Z0-9_-]{1,48})?$/.test(client.id) && !client.will
     done(null,Boolean(valid))
   }
   broker.authorizeSubscribe=(client,sub,done)=>done(null,client.conn.encrypted?null:sub)
   broker.authorizePublish=(client,packet,done)=>{
-    const allowed=/^industrial\/v1\/demo\/plant-1\/cnc-00[1-6]\/telemetry$/.test(packet.topic)
-    if(client?.conn.encrypted && (!allowed || packet.retain || packet.payload.length>16384))
+    const allowed=/^industrial\/v1\/demo\/plant-1\/[a-zA-Z0-9_-]{1,64}\/telemetry$/.test(packet.topic)
+    if(client?.conn.encrypted && (!allowed || packet.retain || packet.payload.length>16384)){
+      console.warn('Publish denied', JSON.stringify({client:client.id,topic:packet.topic,retain:packet.retain,bytes:packet.payload.length}))
       return done(new Error('Publish denied'))
+    }
     done(null)
   }
   const server=tls.createServer({

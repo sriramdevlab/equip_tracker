@@ -36,7 +36,7 @@ export MQTT_PASSWORD
 BACKFILL=0 .venv/bin/python -m simulator.run
 ```
 
-The simulator also accepts TENANT, FACTORY, PROFILE, COUNT and BACKFILL in seconds. Defaults are demo, plant-1, cnc, 6 and 600. For another profile register matching IDs first, e.g. motor-001 with device sim-motor-001. Run only one publisher per machine. The backend accepts readings only for registered devices. For a clean hardware installation set DEMO=false, SIMULATE=false and use a separate DB_PATH.
+The simulator also accepts TENANT, FACTORY, PROFILE, COUNT and BACKFILL in seconds. Defaults are demo, plant-1, cnc, 6 and 600. For another profile register matching IDs first, e.g. motor-001 with device sim-motor-001. Run only one publisher per machine. Valid MQTT messages from unknown machines appear under **Add equipment → Discovered devices** for admins within the next portfolio refresh (15 seconds). Verify the factory, equipment ID, device ID and machine type before clicking **Approve**. Registration hides all candidates for that factory and machine. Only subsequent matching readings enter monitoring. Manual registration remains available. For a clean hardware installation set DEMO=false, SIMULATE=false and use a separate DB_PATH.
 
 ## ESP32
 

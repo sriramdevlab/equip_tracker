@@ -417,7 +417,7 @@ export default function Portal({
               {page === 9 && data.role === "admin" && (
                 <DeveloperAccounts api={api} />
               )}
-              {page === 4 && data.role === "admin" && <Register save={save} />}
+              {page === 4 && data.role === "admin" && <Register save={save} discoveries={data.discoveries} />}
               {admin && (page === 5 || (maintenance && a)) && (
                 <Monitoring
                   key={a ? keyOf(a) : "overview"}

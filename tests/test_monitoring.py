@@ -30,7 +30,18 @@ def test_device(tmp_path,monkeypatch):
     name,data=sample(1,int(time.time()))
     path=f"industrial/v1/demo/f/{name}/telemetry"
     assert client.get("/api/fleet",headers={"X-Tenant":"other"}).status_code==403
-    assert client.post("/api/devices",json=dict(machine=name,factory="f",device_id=data["device_id"],profile="cnc")).is_success
+    ingest(path,json.dumps(dict(data,machine_id="wrong")))
+    ingest(path,json.dumps(dict(data,timestamp=0)))
+    assert not store.read("demo","discovery")
+    for _ in range(2): ingest(path,json.dumps(data))
+    assert not store.read("demo","telemetry")
+    assert not store.read("demo","device")
+    candidate,=client.get("/api/portfolio").json()["discoveries"]
+    assert candidate.pop("first_seen")>0
+    assert candidate==dict(machine=name,factory="f",device_id=data["device_id"],profile=data["machine_type"])
+    assert client.post("/api/devices",json=candidate).is_success
+    assert not client.get("/api/portfolio").json()["discoveries"]
+    assert not store.read("demo","telemetry")
     ingest(path,json.dumps(dict(data,device_id="wrong")))
     assert not store.read("demo","telemetry")
     for _ in range(2): ingest(path,json.dumps(data))

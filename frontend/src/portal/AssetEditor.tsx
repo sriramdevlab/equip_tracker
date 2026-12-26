@@ -2,55 +2,106 @@ import { useState } from "react";
 import type { Save } from "./Companies";
 import { Asset, keyOf, num } from "./api";
 
-export function Register({ save }: { save: Save }) {
+export function Register({
+  save,
+  discoveries,
+}: {
+  save: Save;
+  discoveries: import("./api").Data["discoveries"];
+}) {
+  const [saving, setSaving] = useState(false);
   return (
-    <form
-      className="card"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const form = e.currentTarget;
-        if (await save("devices", Object.fromEntries(new FormData(form))))
-          form.reset();
-      }}
-    >
-      <h2>Register equipment</h2>
-      <p>
-        Enter an existing machine type or define a new one. Use the identifiers
-        configured on your gateway.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {["factory", "machine", "device_id", "profile"].map((name, i) => (
-          <label key={name}>
-            {["Factory ID", "Equipment ID", "Device ID", "Machine type"][i]}
-            <input
-              name={name}
-              required
-              maxLength={64}
-              pattern="[-a-zA-Z0-9_]+"
-              list={i === 3 ? "types" : undefined}
-            />
-          </label>
+    <div className="grid gap-4">
+      <section className="card">
+        <h2>Discovered devices ({discoveries.length})</h2>
+        <p>
+          Verify the gateway identifiers before approving. Monitoring starts
+          with the next matching reading.
+        </p>
+        {!discoveries.length && <p>No devices awaiting approval.</p>}
+        {discoveries.map(({ first_seen, ...device }) => (
+          <div
+            key={JSON.stringify(device)}
+            className="flex flex-wrap items-center justify-between gap-3 border-t py-3"
+          >
+            <div className="min-w-0 break-all">
+              <strong>
+                {device.factory} / {device.machine}
+              </strong>
+              <p>
+                Device ID {device.device_id} · Machine type {device.profile}
+              </p>
+              <small>
+                First seen {new Date(first_seen * 1000).toLocaleString()}
+              </small>
+            </div>
+            <button
+              className="primary"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  await save("devices", device);
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              Approve
+            </button>
+          </div>
         ))}
-        <label>
-          Make
-          <input name="make" maxLength={100} />
-        </label>
-        <label>
-          Model
-          <input name="model" maxLength={100} />
-        </label>
-        <label>
-          Serial number
-          <input name="serial" maxLength={100} />
-        </label>
-        <datalist id="types">
-          {["cnc", "motor", "compressor", "generator", "forklift"].map((t) => (
-            <option key={t}>{t}</option>
+      </section>
+      <form
+        className="card"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          if (await save("devices", Object.fromEntries(new FormData(form))))
+            form.reset();
+        }}
+      >
+        <h2>Register equipment</h2>
+        <p>
+          Enter an existing machine type or define a new one. Use the
+          identifiers configured on your gateway.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {["factory", "machine", "device_id", "profile"].map((name, i) => (
+            <label key={name}>
+              {["Factory ID", "Equipment ID", "Device ID", "Machine type"][i]}
+              <input
+                name={name}
+                required
+                maxLength={64}
+                pattern="[-a-zA-Z0-9_]+"
+                list={i === 3 ? "types" : undefined}
+              />
+            </label>
           ))}
-        </datalist>
-      </div>
-      <button className="primary">Register equipment</button>
-    </form>
+          <label>
+            Make
+            <input name="make" maxLength={100} />
+          </label>
+          <label>
+            Model
+            <input name="model" maxLength={100} />
+          </label>
+          <label>
+            Serial number
+            <input name="serial" maxLength={100} />
+          </label>
+          <datalist id="types">
+            {["cnc", "motor", "compressor", "generator", "forklift"].map(
+              (t) => (
+                <option key={t}>{t}</option>
+              ),
+            )}
+          </datalist>
+        </div>
+        <button className="primary">Register equipment</button>
+      </form>
+    </div>
   );
 }
 export function AssetEditor({ a, save }: { a: Asset; save: Save }) {

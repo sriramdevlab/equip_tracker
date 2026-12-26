@@ -103,10 +103,12 @@ def life(asset,run,lease):
 
 def portfolio(t,uid,role,overview):
     staff=role in ("admin","developer")
+    registered=set()
     assets=[]
     removed=[]
     for d in store.records(t,"device"):
         f,m=d["factory"],d["machine"]
+        registered.add((f,m))
         lease=current(t,f,m,"lease")
         if lease.get("outcome")=="archived":
             if role=="admin":
@@ -129,7 +131,11 @@ def portfolio(t,uid,role,overview):
                 missing=info["missing"],history=store.read(t,"lease",f,m,100),
                 reviews=store.read(t,"assessment",f,m,12))
         assets.append(item)
-    return dict(archived=removed,role=role,organisation=latest(t,"organisation",uid),assets=assets,
+    discoveries=[]
+    if role=="admin":
+        discoveries=[dict(**r["body"],first_seen=r["ts"]) for r in store.records(t,"discovery")
+                     if (r["factory"],r["machine"]) not in registered]
+    return dict(discoveries=discoveries,archived=removed,role=role,organisation=latest(t,"organisation",uid),assets=assets,
                 organisations=list(profiles(t).values()) if staff else [])
 
 

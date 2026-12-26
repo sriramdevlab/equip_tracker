@@ -26,6 +26,6 @@ cd ~/cnc-simulator
 bash start-linux.sh
 ```
 
-Expect MQTT connection success and six samples every five seconds. Ctrl+C stops publishing. Only one node should run this package at a time. The broker restricts the TLS client to demo/plant-1/cnc-001 through cnc-006 telemetry. On the Mac visit http://localhost:5173. Machines time out after 20 seconds without samples.
+Expect MQTT connection success and six samples every five seconds. Ctrl+C stops publishing. The package uses client ID `linux-cnc`. For a second publisher, use a unique client ID such as `linux-cnc-line2` and distinct machine IDs. Two connections with the same client ID disconnect each other. The TLS simulator may publish non-retained messages up to 16 KiB on `industrial/v1/demo/plant-1/<machine>/telemetry`. Machine IDs must match the payload's `machine_id` and contain 1–64 ASCII letters, digits, underscores or hyphens. Approve unknown machines under Add equipment → Discovered devices. Check the Mac terminal for “Publish denied” if the simulator disconnects after publishing. On the Mac visit http://localhost:5173. Machines time out after 20 seconds without samples.
 
 If unsuccessful, verify the Mac IP using ipconfig getifaddr en0, check the two clocks, allow incoming Node connections on the Mac for the trusted LAN, and check Wi-Fi client isolation. From Linux test TCP connectivity with nc -vz 192.168.1.8 8883. Do not forward this port on your router.
