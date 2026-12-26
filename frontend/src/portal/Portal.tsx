@@ -9,23 +9,63 @@ import {
   Plus,
   LogOut,
   Menu,
+  Wrench,
+  UserRound,
   ArrowUpRight,
 } from "lucide-react";
 import { client, tenant, Data, Asset, keyOf, display, num, today } from "./api";
-import Companies from "./Companies";
+import { TypeTabs } from "./FleetGroups";
+import { machineType, customerOf, unassigned } from "./api";
+import Companies, { ProfileForm } from "./Companies";
 import LeaseEditor from "./LeaseEditor";
 import { AssetEditor, Register, Reviews } from "./AssetEditor";
+import { DeveloperAccounts, Diagnostics } from "./Diagnostics";
+import { Radio, Code2 } from "lucide-react";
+import UserTable from "./Users";
+import { FleetViews } from "./FleetViews";
+import {
+  LayoutDashboard,
+  FileChartColumn,
+  CalendarDays,
+  Settings,
+  ChevronDown,
+} from "lucide-react";
 import Monitoring from "../Monitoring";
 
 const pages = [
-  "Portfolio",
+  "Dashboard",
   "Customers",
   "Financiers",
   "Buyback & resale",
   "Add equipment",
   "Monitoring",
+  "Maintenance",
+  "My profile",
+  "MQTT feed",
+  "Developers",
+  "Manage equipment",
+  "Equipment summary",
+  "Monthly summary",
+  "Users",
+  "Equipment",
 ];
-const icons = [Boxes, Users, Landmark, Store, Plus, Monitor];
+const icons = [
+  LayoutDashboard,
+  Users,
+  Landmark,
+  Store,
+  Plus,
+  Monitor,
+  Wrench,
+  UserRound,
+  Radio,
+  Code2,
+  Boxes,
+  FileChartColumn,
+  CalendarDays,
+  Users,
+  Settings,
+];
 export default function Portal({
   token,
   logout,
@@ -42,6 +82,8 @@ export default function Portal({
     [tab, switchTab] = useState(0),
     [menu, toggle] = useState(false),
     [query, search] = useState("");
+  const [group, scope] = useState(""),
+    [type, category] = useState("");
   async function refresh() {
     try {
       set(await api("portfolio"));
@@ -69,50 +111,113 @@ export default function Portal({
   }
   function nav(i: number) {
     go(i);
+    if ([1, 2, 4, 9, 13, 14].includes(i)) expandSettings(true);
+    scope("");
+    category("");
+    window.scrollTo(0, 0);
     pick("");
     search("");
     toggle(false);
     show("");
   }
-  const admin = data?.role === "admin";
-  if (page === 5 && admin)
+  const developer = data?.role === "developer";
+  const admin = data?.role === "admin" || developer;
+  const [reports, expandReports] = useState(true),
+    [settings, expandSettings] = useState(false);
+  function menuItem(i: number) {
+    const Icon = icons[i];
     return (
-      <Monitoring
-        token={token}
-        tenant={tenant}
-        logout={logout}
-        back={() => nav(0)}
-      />
+      <button
+        key={i}
+        className={page === i ? "active" : ""}
+        onClick={() => nav(i)}
+      >
+        <Icon size={17} />
+        {pages[i]}
+      </button>
     );
+  }
   const all = data?.assets || [];
-  const a = all.find((x) => keyOf(x) === selected);
-  const name = (uid?: string) =>
-    data?.organisations.find((c) => c.uid === uid)?.name || "—";
-  const visible = all.filter(
+  const companies = data?.organisations || [];
+  const customers = companies.filter((c) => c.role === "customer");
+  const company = (uid?: string) => companies.find((c) => c.uid === uid);
+  const name = (uid?: string) => company(uid)?.name || "Unassigned";
+  const openCompany = (uid: string) => {
+    nav(company(uid)?.role === "financier" ? 2 : 1);
+    scope(uid);
+  };
+  const companyLink = (uid?: string) =>
+    uid ? (
+      <button
+        type="button"
+        className="companyLink"
+        onClick={(e) => {
+          e.stopPropagation();
+          openCompany(uid);
+        }}
+      >
+        {name(uid)}
+      </button>
+    ) : (
+      <small>Unassigned</small>
+    );
+  const groupName = group === unassigned ? "Unassigned equipment" : name(group);
+  const maintenance = page === 6;
+  const directory = [1, 2, 6].includes(page) && !group;
+  const base = all.filter(
     (x) =>
+      (!group ||
+        (page === 2
+          ? x.lease?.financier === group
+          : customerOf(x) === group)) &&
       (page !== 3 ||
         x.due ||
-        ["marketplace", "bought_back", "sold"].includes(x.outcome)) &&
-      [
-        x.label,
-        x.factory,
-        x.serial,
-        x.machine,
-        x.profile,
-        x.outcome,
-        name(x.lease?.customer),
-        name(x.lease?.financier),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+        ["marketplace", "bought_back", "sold"].includes(x.outcome)),
   );
-  const heading = admin
-    ? "Axon administrator"
-    : data?.role === "customer"
-      ? "Customer / lessee"
-      : "Financier / NBFC";
+  const a = base.find((x) => keyOf(x) === selected);
+  const visible = base
+    .filter(
+      (x) =>
+        (!type || type === x.profile) &&
+        [
+          x.label,
+          x.serial,
+          x.machine,
+          machineType(x.profile),
+          x.outcome,
+          name(x.lease?.customer),
+          name(x.lease?.financier),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.toLowerCase()),
+    )
+    .sort(
+      (x, y) =>
+        x.profile.localeCompare(y.profile) || x.label.localeCompare(y.label),
+    );
+  function chooseGroup(uid: string) {
+    scope(uid);
+    search("");
+    category("");
+    pick("");
+    show("");
+  }
+  function maintain(asset: Asset) {
+    nav(6);
+    scope(customerOf(asset));
+    pick(keyOf(asset));
+  }
+  const listing = !directory && [1, 2, 3, 6].includes(page) && !a;
+  const heading = developer
+    ? "Developer · read-only portfolio"
+    : admin
+      ? "Axon administrator"
+      : data?.role === "customer"
+        ? "Customer / lessee"
+        : "Financier / NBFC";
   function detail(x: Asset) {
+    window.scrollTo(0, 0);
     pick(keyOf(x));
     switchTab(0);
     show("");
@@ -123,23 +228,42 @@ export default function Portal({
         <div className="brand">
           <Activity />
           Axon
+          <button
+            aria-label="Close menu"
+            className="md:hidden"
+            onClick={() => toggle(false)}
+          >
+            ×
+          </button>
         </div>
-        <small>EQUIPMENT</small>
-        {pages.map((p, i) => {
-          const Icon = icons[i];
-          return (
-            (i === 0 || admin) && (
-              <button
-                className={page === i ? "active" : ""}
-                key={p}
-                onClick={() => nav(i)}
-              >
-                <Icon size={18} />
-                {p}
-              </button>
-            )
-          );
-        })}
+        {menuItem(0)}
+        {menuItem(10)}
+        <button aria-expanded={reports} onClick={() => expandReports(!reports)}>
+          <FileChartColumn size={17} />
+          Reports
+          <ChevronDown size={15} className="ml-auto" />
+        </button>
+        {reports && <div className="submenu">{[11, 12].map(menuItem)}</div>}
+        {admin && (
+          <>
+            <button
+              aria-expanded={settings}
+              onClick={() => expandSettings(!settings)}
+            >
+              <Settings size={17} />
+              {developer ? "Directory" : "Admin"}
+              <ChevronDown className="ml-auto" size={15} />
+            </button>
+            {settings && (
+              <div className="submenu">
+                {(developer ? [1, 2] : [13, 1, 14, 2, 9]).map(menuItem)}
+              </div>
+            )}
+            <small>OPERATIONS</small>
+            {[5, 6, 3, 8].map(menuItem)}
+          </>
+        )}
+        {data?.role === "customer" && menuItem(7)}
         <footer>
           <button onClick={logout}>
             <LogOut size={17} /> Sign out
@@ -148,12 +272,20 @@ export default function Portal({
       </aside>
       <main>
         <header>
-          <button className="md:hidden" onClick={() => toggle(!menu)}>
+          <button
+            aria-label="Menu"
+            className="md:hidden"
+            onClick={() => toggle(!menu)}
+          >
             <Menu />
           </button>
           {data && heading}
           <div className="grow" />
-          {data?.organisation?.name || "Axon"}
+          {data?.role === "customer" ? (
+            <button onClick={() => nav(7)}>{data.organisation?.name}</button>
+          ) : (
+            data?.organisation?.name || "Axon"
+          )}
           <span className="avatar">
             {data?.organisation?.name.slice(0, 1) || "A"}
           </span>
@@ -165,19 +297,76 @@ export default function Portal({
             <>
               <div className="row mb-5">
                 <div>
-                  {a && (
-                    <button onClick={() => pick("")}>← {pages[page]}</button>
+                  {group && a ? (
+                    <nav className="trail" aria-label="Breadcrumb">
+                      <button onClick={() => nav(page)}>{pages[page]}</button>
+                      <span>›</span>
+                      <button onClick={() => pick("")}>{groupName}</button>
+                      <span>›</span>
+                      <span>{a.label}</span>
+                    </nav>
+                  ) : (
+                    (group || a) && (
+                      <button
+                        className="mb-2"
+                        onClick={() => (group ? nav(page) : pick(""))}
+                      >
+                        ← Back to {pages[page].toLowerCase()}
+                      </button>
+                    )
                   )}
-                  <h1>{a?.label || pages[page]}</h1>
-                  <small>
-                    {a
-                      ? [a.factory, a.machine, a.profile, a.serial]
+                  <h1>{a?.label || (group ? groupName : pages[page])}</h1>
+                  {a ? (
+                    <div className="row justify-start">
+                      <small>
+                        {[
+                          machineType(a.profile),
+                          a.machine !== a.label ? a.machine : "",
+                          a.make,
+                          a.model,
+                          a.serial,
+                        ]
                           .filter(Boolean)
-                          .join(" · ")
-                      : data.organisation?.email || "Axon equipment management"}
-                  </small>
+                          .join(" · ")}
+                      </small>
+                      {admin && companyLink(a.lease.customer)}
+                    </div>
+                  ) : (
+                    <small>
+                      {group
+                        ? company(group)?.email
+                        : page === 0
+                          ? admin
+                            ? "Across all customer accounts"
+                            : "Your assigned equipment"
+                          : maintenance
+                            ? "Select a customer, then choose a machine."
+                            : ""}
+                    </small>
+                  )}
                 </div>
-                {admin && page === 0 && !a && (
+                {admin && a && !maintenance && (
+                  <button className="primary" onClick={() => maintain(a)}>
+                    Open maintenance
+                  </button>
+                )}
+                {admin && group && !a && page === 1 && (
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      nav(6);
+                      scope(group);
+                    }}
+                  >
+                    Maintenance
+                  </button>
+                )}
+                {page === 0 && (
+                  <button className="primary" onClick={() => nav(10)}>
+                    Manage equipment →
+                  </button>
+                )}
+                {!developer && admin && page === 10 && !a && (
                   <button className="primary" onClick={() => nav(4)}>
                     + Add equipment
                   </button>
@@ -188,37 +377,80 @@ export default function Portal({
                   {notice} ✓
                 </button>
               )}
-              {[1, 2].includes(page) && admin && (
+              {([0, 10, 11, 12].includes(page) ||
+                (page === 14 && data.role === "admin")) && (
+                <div hidden={!!a}>
+                  <FleetViews
+                    key={page}
+                    page={page}
+                    data={data}
+                    api={api}
+                    save={save}
+                    detail={detail}
+                    open={openCompany}
+                    add={() => nav(4)}
+                  />
+                </div>
+              )}
+              {page === 13 && data.role === "admin" && (
+                <UserTable api={api} nav={nav} open={openCompany} />
+              )}
+              {directory && admin && (
                 <Companies
                   key={page}
-                  role={page === 1 ? "customer" : "financier"}
+                  role={page === 2 ? "financier" : "customer"}
                   data={data}
+                  save={save}
+                  open={chooseGroup}
+                  maintenance={maintenance}
+                />
+              )}
+              {page === 7 && data.role === "customer" && data.organisation && (
+                <ProfileForm
+                  company={data.organisation}
+                  role="customer"
+                  self
                   save={save}
                 />
               )}
-              {page === 4 && admin && <Register save={save} />}
-              {[0, 3].includes(page) && !a && (
+              {page === 8 && admin && <Diagnostics api={api} />}
+              {page === 9 && data.role === "admin" && (
+                <DeveloperAccounts api={api} />
+              )}
+              {page === 4 && data.role === "admin" && <Register save={save} />}
+              {admin && (page === 5 || (maintenance && a)) && (
+                <Monitoring
+                  key={a ? keyOf(a) : "overview"}
+                  token={token}
+                  tenant={tenant}
+                  data={data}
+                  focus={a}
+                  openCompany={openCompany}
+                  maintain={maintain}
+                />
+              )}
+              {listing && (
                 <>
                   <div className="stats">
                     {[
-                      ["Equipment", all.length],
+                      ["Equipment", visible.length],
                       [
                         "Total hours",
-                        num(all.reduce((n, x) => n + x.hours, 0)),
+                        num(visible.reduce((n, x) => n + x.hours, 0)),
                       ],
                       [
                         "Buyback due",
-                        all.filter((x) => x.due && x.due <= today()).length,
+                        visible.filter((x) => x.due && x.due <= today()).length,
                       ],
-                      admin
+                      admin && !maintenance && !group
                         ? [
                             "Resale review",
-                            all.filter((x) => x.outcome === "marketplace")
+                            visible.filter((x) => x.outcome === "marketplace")
                               .length,
                           ]
                         : [
                             "Online",
-                            all.filter((x) => x.state !== "offline").length,
+                            visible.filter((x) => x.state !== "offline").length,
                           ],
                     ].map(([title, value]) => (
                       <section key={title} className="card">
@@ -232,7 +464,9 @@ export default function Portal({
                       <h2>
                         {page === 3
                           ? "Buyback and marketplace review"
-                          : "Equipment register"}
+                          : maintenance
+                            ? "Choose equipment for maintenance"
+                            : "Equipment by machine type"}
                       </h2>
                       <input
                         className="search"
@@ -241,6 +475,7 @@ export default function Portal({
                         onChange={(e) => search(e.target.value)}
                       />
                     </div>
+                    <TypeTabs assets={base} selected={type} set={category} />
                     <table>
                       <thead>
                         <tr>
@@ -264,13 +499,18 @@ export default function Portal({
                             <td>
                               <button>{x.label}</button>
                               <small>
-                                {x.profile} · {x.factory}
+                                {machineType(x.profile)}
+                                {x.label !== x.machine ? " · " + x.machine : ""}
                               </small>
                             </td>
                             {admin && (
                               <td>
-                                {name(x.lease.customer)}
-                                <small>{name(x.lease.financier)}</small>
+                                {companyLink(x.lease.customer)}
+                                {x.lease.financier && (
+                                  <small>
+                                    {companyLink(x.lease.financier)}
+                                  </small>
+                                )}
                               </td>
                             )}
                             <td>{num(x.hours)}</td>
@@ -311,7 +551,9 @@ export default function Portal({
                     </table>
                     {!visible.length && (
                       <p>
-                        {query ? "No matches." : "No equipment in this view."}
+                        {query || type
+                          ? "No matches."
+                          : "No equipment in this view."}
                       </p>
                     )}
                     <p>
@@ -321,7 +563,7 @@ export default function Portal({
                   </section>
                 </>
               )}
-              {a && (
+              {a && !maintenance && (
                 <>
                   <div className="stats">
                     {[
@@ -341,6 +583,10 @@ export default function Portal({
                       <strong>
                         {display(a.outcome)} · {a.state}
                       </strong>
+                      <span>
+                        Working {num(a.run / 3600, " h")} · Idle{" "}
+                        {num(a.idle / 3600, " h")}
+                      </span>
                       <span>Lease start {a.start || "—"}</span>
                       <span>Buyback {a.due || "—"}</span>
                       {a.at_buyback != null && (
@@ -380,16 +626,51 @@ export default function Portal({
                           </button>
                         ))}
                       </div>
-                      {tab === 0 && (
+                      {developer && tab === 0 && (
+                        <section className="card">
+                          <h2>Current assignment</h2>Customer ·{" "}
+                          {companyLink(a.lease.customer)}
+                          <p>Financier · {companyLink(a.lease.financier)}</p>
+                          {a.history.map((h) => (
+                            <div key={h.id} className="entry">
+                              {new Date(h.ts * 1000).toLocaleString()} ·{" "}
+                              {h.body.outcome} · {companyLink(h.body.customer)}{" "}
+                              · {companyLink(h.body.financier)}
+                            </div>
+                          ))}
+                        </section>
+                      )}
+                      {developer && tab === 1 && (
+                        <section className="card">
+                          <h2>Equipment settings</h2>
+                          <p>
+                            Rated hours · {num(a.config.rated)} · Opening meter
+                            · {num(a.config.initial)}
+                          </p>
+                          <pre className="overflow-auto">
+                            {JSON.stringify(
+                              a.config.sensors ?? a.limits,
+                              null,
+                              2,
+                            )}
+                          </pre>
+                        </section>
+                      )}
+                      {!developer && tab === 0 && (
                         <LeaseEditor
                           key={a.lease.revision || keyOf(a)}
                           a={a}
                           companies={data.organisations}
+                          openCompany={openCompany}
                           save={save}
                         />
                       )}
-                      {tab === 1 && <AssetEditor a={a} save={save} />}
-                      {tab === 2 && <Reviews a={a} save={save} />}
+                      {!developer && tab === 1 && (
+                        <AssetEditor a={a} save={save} />
+                      )}
+                      {tab === 2 && (
+                        <Reviews a={a} save={developer ? undefined : save} />
+                      )}
                     </>
                   )}
                 </>

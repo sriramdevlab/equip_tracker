@@ -13,6 +13,8 @@ router = APIRouter(prefix="/api")
 class Asset(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
     label: str = Field(default="", max_length=100)
+    make: str = Field(default="",max_length=100)
+    model: str = Field(default="",max_length=100)
     serial: str = Field(default="", max_length=100)
     rated: Optional[float] = Field(default=None, gt=0)
     initial: float = Field(default=0, ge=0)
@@ -44,6 +46,7 @@ def record(t,f,m,kind,body,actor):
 
 @router.post("/assets/{f}/{m}")
 def configure(f:Slug,m:Slug,data:Asset,a=Depends(admin)):
+    if store.archived(a[0],f,m): raise HTTPException(409,"Restore equipment first")
     return record(a[0],f,m,"asset",data.model_dump(),a[1])
 
 
@@ -59,6 +62,7 @@ def assign(f:Slug,m:Slug,data:Lease,a=Depends(admin)):
     t,uid,_=a
     with lock:
         old=current(t,f,m,"lease")
+        if old.get("outcome")=="archived": raise HTTPException(409,"Restore equipment first")
         if old.get("revision","")!=data.revision:
             raise HTTPException(409,"Assignment changed. Refresh to review.")
         for role in ("customer","financier"):
@@ -98,17 +102,24 @@ def life(asset,run,lease):
 
 
 def portfolio(t,uid,role,overview):
-    staff=role=="admin"
+    staff=role in ("admin","developer")
     assets=[]
-    for d in store.read(t,"device"):
+    removed=[]
+    for d in store.records(t,"device"):
         f,m=d["factory"],d["machine"]
         lease=current(t,f,m,"lease")
+        if lease.get("outcome")=="archived":
+            if role=="admin":
+                removed.append(dict(factory=f,machine=m,profile=d["body"]["profile"],revision=lease["revision"]))
+            continue
         if not staff and lease.get(role)!=uid:
             continue
         asset=current(t,f,m,"asset")
+        for field in ("make","model","serial"):
+            asset.setdefault(field,d["body"].get(field,""))
         info=overview(t,d["body"],lease.get("start"))
         item=dict(factory=f,machine=m,profile=d["body"]["profile"],label=asset.get("label") or m,
-            serial=asset.get("serial"),state=info["state"],health=info["health"],
+            make=asset["make"],model=asset["model"],idle=info["idle"],run=info["run"],serial=asset.get("serial"),state=info["state"],health=info["health"],
             lease_hours=round(info["lease_seconds"]/3600,2) if lease.get("start") else None,
             start=lease.get("start"),due=lease.get("due"),outcome=lease.get("outcome","available"),
             last_seen=info["history"][-1]["timestamp"] if info["history"] else None,
@@ -118,5 +129,20 @@ def portfolio(t,uid,role,overview):
                 missing=info["missing"],history=store.read(t,"lease",f,m,100),
                 reviews=store.read(t,"assessment",f,m,12))
         assets.append(item)
-    return dict(role=role,organisation=latest(t,"organisation",uid),assets=assets,
+    return dict(archived=removed,role=role,organisation=latest(t,"organisation",uid),assets=assets,
                 organisations=list(profiles(t).values()) if staff else [])
+
+
+class ArchiveChange(BaseModel):
+    archived: bool
+    revision: str = ""
+
+
+@router.post("/archive/{f}/{m}")
+def archive(f:Slug,m:Slug,data:ArchiveChange,a=Depends(admin)):
+    with lock:
+        old=current(a[0],f,m,"lease")
+        if old.get("revision","")!=data.revision or data.archived==(old.get("outcome")=="archived"):
+            raise HTTPException(409,"Equipment status changed. Refresh and try again.")
+        return record(a[0],f,m,"lease",dict(outcome="archived" if data.archived else "available",
+                      customer=None,financier=None,start=None,due=None),a[1])

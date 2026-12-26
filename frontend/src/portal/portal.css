@@ -124,3 +124,258 @@ aside {
     grid-template-columns: 1fr;
   }
 }
+.portal aside {
+  display: flex;
+  flex-direction: column;
+}
+.portal footer {
+  position: static;
+  margin-top: auto;
+  padding-top: 22px;
+}
+.portal .brand {
+  margin-bottom: 26px;
+}
+.portal .companyLink {
+  display: inline-flex;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #97c5c0;
+  font-weight: 500;
+}
+.portal .companyLink:hover {
+  text-decoration-color: currentColor;
+}
+.portal .profileForm {
+  max-width: 670px;
+}
+.portal .trail,
+.portal .typeTabs,
+.customerStrip,
+.companyRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.portal .trail {
+  font-size: 13px;
+  color: #6a7789;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.portal .typeTabs {
+  margin: 16px 0 8px;
+  flex-wrap: wrap;
+}
+.typeTabs button {
+  padding: 7px 12px;
+  background: #f3f6f9;
+  color: #425469;
+  border-radius: 8px;
+  gap: 8px;
+  font-size: 13px;
+}
+.typeTabs button[aria-pressed="true"] {
+  background: #0a7369;
+  color: white;
+}
+.typeTabs b {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.customerStrip {
+  overflow-x: auto;
+  padding: 6px 0 10px;
+}
+.customerStrip button {
+  min-width: 185px;
+  max-width: 300px;
+  flex-shrink: 0;
+  text-align: left;
+  padding: 13px;
+  border: 1px solid #dfe7ee;
+  border-radius: 10px;
+}
+.customerStrip button span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.customerStrip button:hover,
+.companyRow:hover {
+  background: #f2faf8;
+}
+.directory .org {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.companyRow {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.companyRow span:nth-child(2) {
+  flex: 2;
+}
+.companyRow .types {
+  flex: 1;
+  font-size: 13px;
+  color: #556782;
+}
+.portal .monitor .tabs {
+  margin: 0;
+}
+.portal button:focus-visible {
+  outline: 3px solid #58b9ab;
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .portal aside:not(.show) {
+    display: none;
+  }
+  .portal aside.show {
+    top: 0;
+    bottom: 0;
+    box-shadow: 0 0 0 100vw #081a3055;
+  }
+  .companyRow .types,
+  .companyRow .avatar {
+    display: none;
+  }
+  .directory .org {
+    gap: 6px;
+  }
+  .portal .search {
+    max-width: 100%;
+  }
+  .portal .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.portal aside .brand button {
+  margin: 0 0 0 auto;
+  width: auto;
+  padding: 4px 9px;
+}
+@media (min-width: 768px) {
+  .portal aside .brand button {
+    display: none;
+  }
+}
+.portal header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.portal .monitor select {
+  max-width: min(100%, 300px);
+}
+.portal .customerStrip {
+  max-height: 225px;
+  flex-wrap: wrap;
+  overflow: auto;
+}
+.portal .companyRow {
+  flex-wrap: wrap;
+}
+.portal .companyRow small {
+  overflow-wrap: anywhere;
+}
+.portal aside .submenu {
+  margin: 4px 0 12px 18px;
+  border-left: 1px solid #365065;
+  padding-left: 7px;
+}
+.portal aside .submenu button {
+  font-size: 13px;
+  gap: 7px;
+  padding: 9px 6px;
+  margin: 0;
+}
+.portal aside button[aria-expanded="false"] svg:last-child {
+  transform: rotate(-90deg);
+}
+.portal aside > small {
+  display: block;
+  margin-top: 24px;
+}
+.portal aside .submenu svg {
+  width: 15px;
+  flex-shrink: 0;
+}
+.portal .filters label {
+  min-width: 200px;
+}
+.portal .filters .typeTabs {
+  margin-top: 4px;
+}
+.fleetStats,
+.fleetCharts {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.fleetStats .card {
+  padding: 17px;
+}
+.fleetStats small {
+  margin: 10px 0 0;
+}
+.fleetStats strong,
+.ringLabel strong {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+.fleetCharts {
+  grid-template-columns: 2fr 3fr;
+}
+.fleetCharts .card {
+  min-width: 0;
+}
+.ringLabel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  color: #526479;
+  font-size: 12px;
+}
+.legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+@media (max-width: 1100px) {
+  .fleetStats {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .fleetCharts {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .fleetStats {
+    gap: 7px;
+  }
+  .fleetStats .card {
+    padding: 10px;
+    margin-bottom: 8px;
+  }
+  .fleetStats small {
+    font-size: 11px;
+  }
+  .portal .filters label {
+    width: 100%;
+  }
+}

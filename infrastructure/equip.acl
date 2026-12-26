@@ -1,4 +1,5 @@
 user ingestion
+topic readwrite axon-diagnostics/v1/+/+
 topic read industrial/v1/+/+/+/telemetry
 user simulator
 topic write industrial/v1/demo/plant-1/+/telemetry

@@ -2,23 +2,15 @@ import LifePanel from "./LifePanel";
 import { useState, useEffect, useRef } from "react";
 import {
   Activity,
-  Factory,
-  LayoutDashboard,
   Boxes,
-  Bell,
-  Wrench,
   Sparkles,
-  Plus,
   ChevronRight,
   Radio,
   TriangleAlert,
   HeartPulse,
   ChartNoAxesCombined,
-  Settings2,
-  Menu,
   CheckCircle2,
   ArrowUpRight,
-  Cpu,
 } from "lucide-react";
 import {
   AreaChart,
@@ -31,15 +23,24 @@ import {
   ReferenceLine,
 } from "recharts";
 import { Button } from "./components/ui/button";
+import {
+  Data,
+  Asset,
+  customerOf,
+  unassigned,
+  machineType,
+  keyOf,
+} from "./portal/api";
+import { TypeTabs } from "./portal/FleetGroups";
 const pages = [
   "Overview",
   "Machines",
   "Alerts",
   "Maintenance",
   "AI assistant",
-  "Devices",
+  "",
+  "Sensors",
 ];
-const icons = [LayoutDashboard, Boxes, Bell, Wrench, Sparkles, Cpu];
 export type Rule = {
   wear_rate?: number | null;
   projected_hours?: number | null;
@@ -91,26 +92,31 @@ const fields = {
 export default function Monitoring({
   token,
   tenant,
-  logout,
-  back,
+  data,
+  focus,
+  openCompany,
+  maintain,
 }: {
   token: string;
   tenant: string;
-  logout?: () => void;
-  back?: () => void;
+  data: Data;
+  focus?: Asset;
+  openCompany: (uid: string) => void;
+  maintain: (asset: Asset) => void;
 }) {
+  const readonly = data.role === "developer";
   const [fleet, setFleet] = useState<Fleet>({
     machines: [],
     connected: false,
     profiles: [],
   });
-  const [page, go] = useState(0),
-    [factory, filter] = useState(""),
+  const [page, go] = useState(focus ? 3 : 0),
+    [customer, filter] = useState(""),
+    [type, category] = useState(""),
     [selected, pick] = useState(""),
     [metric, choose] = useState("vibration_mm_s");
   const [loaded, setLoaded] = useState(false);
   const [error, fail] = useState(""),
-    [open, menu] = useState(false),
     [draft, edit] = useState<Rule>(),
     [answer, reply] = useState(""),
     [busy, wait] = useState(false);
@@ -167,9 +173,37 @@ export default function Monitoring({
     const t = setInterval(refresh, 5000);
     return () => clearInterval(t);
   }, [token, tenant]);
-  const machines = fleet.machines.filter(
-    (m) => !factory || m.factory === factory,
+  const customers = data.organisations.filter((c) => c.role === "customer");
+  const scoped = data.assets.filter((a) =>
+    focus ? keyOf(a) === keyOf(focus) : !customer || customerOf(a) === customer,
   );
+  const assets = new Map(scoped.map((a) => [keyOf(a), a]));
+  const machines = fleet.machines
+    .filter((x) => assets.has(id(x)) && (!type || x.profile === type))
+    .sort(
+      (x, y) =>
+        x.profile.localeCompare(y.profile) ||
+        x.machine.localeCompare(y.machine),
+    );
+  const asset = (x: Machine) => assets.get(id(x))!;
+  const owner = (x: Machine) =>
+    customers.find((c) => c.uid === asset(x).lease.customer);
+  const link = (x: Machine) =>
+    owner(x) ? (
+      <button
+        className="companyLink"
+        onClick={(e) => {
+          e.stopPropagation();
+          openCompany(owner(x)!.uid);
+        }}
+      >
+        {owner(x)!.name}
+      </button>
+    ) : (
+      <small>Unassigned</small>
+    );
+  const title = (x: Machine) =>
+    asset(x).label === x.machine ? x.machine.toUpperCase() : asset(x).label;
   const m = machines.find((m) => id(m) === selected) || machines[0];
   const current = useRef(m);
   current.current = m;
@@ -189,7 +223,7 @@ export default function Monitoring({
     go(n);
     if (x) pick(id(x));
     edit(undefined);
-    menu(false);
+
     reply("");
   }
   async function save(data: object, path = id(m) + "/change") {
@@ -215,7 +249,8 @@ export default function Monitoring({
     >
       {machines.map((x) => (
         <option key={id(x)} value={id(x)}>
-          {x.machine.toUpperCase()} · {x.factory}
+          {title(x)} · {machineType(x.profile)} ·{" "}
+          {owner(x)?.name || "Unassigned"}
         </option>
       ))}
     </select>
@@ -224,7 +259,7 @@ export default function Monitoring({
     <section className="card">
       <div className="row">
         <h2>Active alerts</h2>
-        <button onClick={() => nav(2)}>View all ↗</button>
+        {page === 0 && <button onClick={() => nav(2)}>View all ↗</button>}
       </div>
       {!alerts.length && (
         <p className="flex gap-2 py-6">
@@ -232,16 +267,19 @@ export default function Monitoring({
         </p>
       )}
       {alerts.slice(0, page === 0 ? 4 : undefined).map(({ x, a }) => (
-        <button className="alert" key={id(x) + a} onClick={() => nav(6, x)}>
-          <TriangleAlert size={19} />
-          <span>
-            {label(a)}
-            <small>
-              {x.machine.toUpperCase()} · {x.factory}
-            </small>
-          </span>
-          <ChevronRight size={16} />
-        </button>
+        <div key={id(x) + a}>
+          <button className="alert" onClick={() => nav(6, x)}>
+            <TriangleAlert size={19} />
+            <span>
+              {label(a)}
+              <small>
+                {title(x)} · {machineType(x.profile)}
+              </small>
+            </span>
+            <ChevronRight size={16} />
+          </button>
+          <div className="ml-8 text-xs">{link(x)}</div>
+        </div>
       ))}
     </section>
   );
@@ -256,7 +294,12 @@ export default function Monitoring({
       <section className="card min-w-0">
         <div className="row">
           <h2>Sensor trends</h2>
-          {page === 0 && select}
+          {page === 0 && (
+            <div className="flex flex-wrap gap-2 items-center">
+              {select}
+              {link(m)}
+            </div>
+          )}
         </div>
         <div className="row my-4">
           <strong className="text-2xl">{m.metrics[k] ?? "—"}</strong>
@@ -306,41 +349,22 @@ export default function Monitoring({
       </section>
     ));
   return (
-    <div className="shell">
-      <aside className={open ? "show" : ""}>
-        <div className="brand">
-          <Activity /> Axon
-        </div>
-        {back && <button onClick={back}>← Portfolio</button>}
-        <small>WORKSPACE</small>
-        {pages.map((p, i) => {
-          const Icon = icons[i];
-          return (
+    <div className="monitor">
+      <div className="row mb-4">
+        <div className="tabs">
+          {(focus ? [3, 6, 4] : [0, 1, 2, 4]).map((n) => (
             <button
-              key={p}
-              className={page === i ? "active" : ""}
-              onClick={() => nav(i)}
+              key={n}
+              className={page === n ? "chosen" : ""}
+              onClick={() => nav(n)}
             >
-              <Icon size={18} />
-              {p}
-              {i === 2 && !!alerts.length && <b>{alerts.length}</b>}
+              {pages[n]}
+              {n === 2 ? " (" + alerts.length + ")" : ""}
             </button>
-          );
-        })}
-        <footer>
-          <Factory size={18} /> {tenant === "demo" && !token ? "AXON" : tenant}{" "}
-          {logout && <button onClick={logout}>Sign out</button>}
-        </footer>
-      </aside>
-      <main>
-        <header>
-          <button className="md:hidden" onClick={() => menu(!open)}>
-            <Menu />
-          </button>
-          Monitoring <ChevronRight size={14} />
-          {pages[page] || "Machine details"}
-          <div className="grow" />
-          <Radio size={17} />
+          ))}
+        </div>
+        <small className="flex gap-2">
+          <Radio size={16} />
           {error
             ? "Dashboard API error"
             : !loaded
@@ -348,404 +372,368 @@ export default function Monitoring({
               : fleet.connected
                 ? "MQTT connected"
                 : "MQTT disconnected"}
-          <button onClick={() => nav(2)}>
-            <Bell size={18} />
-          </button>
-        </header>
-        <article>
-          <div className="row mb-6">
-            <div>
-              <h1>
-                {page === 0
-                  ? "Fleet overview"
-                  : pages[page] || m?.machine.toUpperCase()}
-              </h1>
-              <small>
-                {page === 0
-                  ? "Live production and equipment health"
-                  : m?.factory}
-              </small>
-            </div>
-            <div className="flex gap-2 flex-wrap">
-              <select
-                value={factory}
-                onChange={(e) => {
-                  filter(e.target.value);
-                  edit(undefined);
-                  reply("");
-                }}
-              >
-                <option value="">All factories</option>
-                {Array.from(new Set(fleet.machines.map((x) => x.factory))).map(
-                  (f) => (
-                    <option key={f}>{f}</option>
-                  ),
-                )}
-              </select>
-              <Button className="primary" onClick={() => nav(5)}>
-                <Plus size={16} />
-                Device
-              </Button>
-            </div>
-          </div>
-          {error && <p role="alert">{error}</p>}
-          {page === 0 && (
-            <>
-              <div className="stats">
-                {[Boxes, Activity, ChartNoAxesCombined, HeartPulse].map(
-                  (Icon, i) => (
-                    <section className="card" key={i}>
-                      <Icon />
-                      <small>
-                        {
-                          [
-                            "Total machines",
-                            "Running",
-                            "Utilization",
-                            "Avg. health",
-                          ][i]
-                        }
-                      </small>
-                      <h1>
-                        {
-                          [
-                            machines.length,
-                            machines.filter((x) => x.state === "running")
-                              .length,
-                            average("utilization"),
-                            average("health"),
-                          ][i]
-                        }
-                      </h1>
-                    </section>
-                  ),
-                )}
-              </div>
-              <div className="split">
-                {chart}
-                {panel}
-              </div>
-            </>
-          )}
-          {page === 2 && panel}
-          {[0, 1, 5].includes(page) && (
-            <section className="card overflow-auto">
-              <div className="row">
-                <h2>Machine fleet</h2>
-                <small>{online.length} online</small>
-              </div>
-              <table>
-                <thead>
-                  <tr>
-                    {[
-                      "Machine",
-                      "Status",
-                      "Health",
-                      "Runtime",
-                      "Idle",
-                      "Utilization",
-                      "Device",
-                      "",
-                    ].map((t) => (
-                      <th key={t}>{t}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {machines.map((x) => (
-                    <tr key={id(x)} onClick={() => nav(6, x)}>
-                      <td>
-                        <button>{x.machine.toUpperCase()}</button>
-                        <small>{x.factory}</small>
-                      </td>
-                      <td>
-                        <span className={"pill " + x.state}>{x.state}</span>
-                      </td>
-                      <td>
-                        {x.health ?? "—"}
-                        <progress max="100" value={x.health || 0} />
-                      </td>
-                      <td>{hours(x.run)}</td>
-                      <td>{hours(x.idle)}</td>
-                      <td>{x.utilization}%</td>
-                      <td>{x.device_id}</td>
-                      <td>
-                        <ArrowUpRight size={16} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          )}
-          {page === 5 && (
-            <form
-              className="card"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (
-                  await save(
-                    Object.fromEntries(new FormData(e.currentTarget)),
-                    "devices",
-                  )
-                ) {
-                  filter("");
-                  nav(1);
-                }
+        </small>
+      </div>
+      {!focus && (
+        <section className="card">
+          <div className="row">
+            <select
+              aria-label="Customer"
+              value={customer}
+              onChange={(e) => {
+                filter(e.target.value);
+                category("");
+                pick("");
+                nav(page === 6 ? 1 : page);
               }}
             >
-              <h2>Register device</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {["factory", "machine", "device_id"].map((x) => (
-                  <label key={x}>
-                    {label(x)}
-                    <input name={x} required pattern="[a-zA-Z0-9_\-]+" />
-                  </label>
+              <option value="">All customers</option>
+              {customers.map((c) => (
+                <option key={c.uid} value={c.uid}>
+                  {c.name}
+                </option>
+              ))}
+              <option value={unassigned}>Unassigned equipment</option>
+            </select>
+            {customer && customer !== unassigned && (
+              <button onClick={() => openCompany(customer)}>
+                View customer assets ↗
+              </button>
+            )}
+          </div>
+          <TypeTabs
+            assets={scoped}
+            selected={type}
+            set={(t) => {
+              category(t);
+              pick("");
+              nav(page === 6 ? 1 : page);
+            }}
+          />
+        </section>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {page === 0 && (
+        <>
+          <div className="stats">
+            {[Boxes, Activity, ChartNoAxesCombined, HeartPulse].map(
+              (Icon, i) => (
+                <section className="card" key={i}>
+                  <Icon />
+                  <small>
+                    {
+                      [
+                        "Total machines",
+                        "Running",
+                        "Utilization",
+                        "Avg. health",
+                      ][i]
+                    }
+                  </small>
+                  <h1>
+                    {
+                      [
+                        machines.length,
+                        machines.filter((x) => x.state === "running").length,
+                        average("utilization"),
+                        average("health"),
+                      ][i]
+                    }
+                  </h1>
+                </section>
+              ),
+            )}
+          </div>
+          <div className="split">
+            {chart}
+            {panel}
+          </div>
+        </>
+      )}
+      {page === 2 && panel}
+      {[0, 1].includes(page) && (
+        <section className="card overflow-auto">
+          <div className="row">
+            <h2>Machine fleet</h2>
+            <small>{online.length} online</small>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                {[
+                  "Machine",
+                  "Customer",
+                  "Status",
+                  "Health",
+                  "Runtime",
+                  "Idle",
+                  "Utilization",
+                  "Device",
+                  "",
+                ].map((t) => (
+                  <th key={t}>{t}</th>
                 ))}
-                <label>
-                  Profile
-                  <select name="profile">
-                    {fleet.profiles.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <Button className="primary">Register</Button>
-            </form>
-          )}
-          {!m && page !== 5 && <p>Register a device to begin monitoring.</p>}
-          {m && [3, 4, 6].includes(page) && (
-            <div className="row mb-4">
-              {select}
-              <Button
-                className="primary"
-                onClick={() => nav(page === 4 ? 3 : 4, m)}
-              >
-                <Sparkles size={16} />
-                {page === 4 ? "Maintenance" : "Ask AI"}
-              </Button>
-            </div>
-          )}
-          {m && page === 6 && (
-            <>
-              {chart}
-              <form
-                className="card"
-                key={id(m)}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  save({
-                    kind: "limits",
-                    values: Object.fromEntries(
-                      Array.from(new FormData(e.currentTarget), ([a, b]) => [
-                        a,
-                        Number(b),
-                      ]),
-                    ),
-                  });
-                }}
-              >
-                <h2>Upper alert limits</h2>
-                <div className="stats">
-                  {keys.map((x) => (
-                    <label key={x}>
-                      {label(x)} · {m.metrics[x]}
-                      <input
-                        type="number"
-                        required
-                        step="any"
-                        name={x}
-                        defaultValue={m.limits[x]}
-                      />
-                    </label>
-                  ))}
-                </div>
-                <Button className="primary">Save limits</Button>
-              </form>
-            </>
-          )}
-          {m && [3, 6].includes(page) && (
-            <>
-              <section className="card">
-                <div className="row">
-                  <h2>Remaining useful life</h2>
-                  <button
-                    onClick={() =>
-                      edit({
-                        name: "",
-                        rated: 10000,
-                        used: 0,
-                        metric: k || "runtime",
-                        threshold: m.limits[k] || 1,
-                        duration: 60,
-                        factor: 1.5,
-                        warn: 20,
-                      })
-                    }
-                  >
-                    + Component
-                  </button>
-                </div>
-                <small>
-                  Estimated from running hours and configured wear rules
-                </small>
-                {modelBadge}
-                {!!m.components.length && (
-                  <LifePanel
-                    key={id(m)}
-                    m={m}
-                    edit={edit}
-                    ask={(component, question) =>
-                      api(id(m) + "/life", { component, question })
-                    }
+              </tr>
+            </thead>
+            <tbody>
+              {machines.map((x) => (
+                <tr key={id(x)} onClick={() => nav(6, x)}>
+                  <td>
+                    <button>{title(x)}</button>
+                    <small>{machineType(x.profile)}</small>
+                  </td>
+                  <td>{link(x)}</td>
+                  <td>
+                    <span className={"pill " + x.state}>{x.state}</span>
+                  </td>
+                  <td>
+                    {x.health ?? "—"}
+                    <progress max="100" value={x.health || 0} />
+                  </td>
+                  <td>{hours(x.run)}</td>
+                  <td>{hours(x.idle)}</td>
+                  <td>{x.utilization}%</td>
+                  <td>{x.device_id}</td>
+                  <td>
+                    <ArrowUpRight size={16} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+      {!m && loaded && <p>No equipment matches this selection.</p>}
+      {m && !focus && [4, 6].includes(page) && (
+        <div className="row mb-4">
+          {select}
+          {link(m)}
+          <Button className="primary" onClick={() => maintain(asset(m))}>
+            Open maintenance
+          </Button>
+        </div>
+      )}
+      {m && page === 6 && (
+        <>
+          {chart}
+          <form
+            className="card"
+            key={id(m)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              save({
+                kind: "limits",
+                values: Object.fromEntries(
+                  Array.from(new FormData(e.currentTarget), ([a, b]) => [
+                    a,
+                    Number(b),
+                  ]),
+                ),
+              });
+            }}
+          >
+            <h2>Upper alert limits</h2>
+            <div className="stats">
+              {keys.map((x) => (
+                <label key={x}>
+                  {label(x)} · {m.metrics[x]}
+                  <input
+                    type="number"
+                    required
+                    step="any"
+                    name={x}
+                    disabled={readonly}
+                    defaultValue={m.limits[x]}
                   />
-                )}
-              </section>
-              <form
-                className="card"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  if (
-                    await save({
-                      kind: "service",
-                      note: new FormData(form).get("note"),
+                </label>
+              ))}
+            </div>
+            {!readonly && <Button className="primary">Save limits</Button>}
+          </form>
+        </>
+      )}
+      {m && [3, 6].includes(page) && (
+        <>
+          <section className="card">
+            <div className="row">
+              <h2>Remaining useful life</h2>
+              {!readonly && (
+                <button
+                  onClick={() =>
+                    edit({
+                      name: "",
+                      rated: 10000,
+                      used: 0,
+                      metric: k || "runtime",
+                      threshold: m.limits[k] || 1,
+                      duration: 60,
+                      factor: 1.5,
+                      warn: 20,
                     })
-                  )
-                    form.reset();
-                }}
-              >
-                <h2>Maintenance history</h2>
+                  }
+                >
+                  + Component
+                </button>
+              )}
+            </div>
+            <small>
+              Estimated from running hours and configured wear rules
+            </small>
+            {modelBadge}
+            {!!m.components.length && (
+              <LifePanel
+                key={id(m)}
+                m={m}
+                edit={readonly ? undefined : edit}
+                ask={(component, question) =>
+                  api(id(m) + "/life", { component, question })
+                }
+              />
+            )}
+          </section>
+          <form
+            className="card"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              if (
+                await save({
+                  kind: "service",
+                  note: new FormData(form).get("note"),
+                })
+              )
+                form.reset();
+            }}
+          >
+            <h2>Maintenance history</h2>
+            {!readonly && (
+              <>
                 <input
                   name="note"
                   placeholder="Record service or inspection"
                   required
                 />
                 <Button>Log service</Button>
-                {m.log.map((l) => (
-                  <p key={l.ts + l.body.note}>
-                    {new Date(l.ts * 1000).toLocaleString()} · {l.body.note}
-                  </p>
-                ))}
-              </form>
-            </>
-          )}
-          {m && page === 4 && (
-            <form
-              key={id(m)}
-              className="card"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                wait(true);
-                try {
-                  const result = await api(id(m) + "/ask", {
-                    question: new FormData(e.currentTarget).get("q"),
-                  });
-                  if (current.current && id(current.current) === id(m)) {
-                    reply(
-                      result.answer ||
-                        "Review the proposed rule before saving.",
-                    );
-                    edit(result.proposal);
-                  }
-                } catch (e) {
-                  reply(String(e));
-                } finally {
-                  wait(false);
-                }
-              }}
-            >
-              <h2>Machine health report</h2>
-              {modelBadge}
-              <textarea
-                name="q"
-                defaultValue="Generate a health report, explain anomalies and estimate remaining component life."
+              </>
+            )}
+            {m.log.map((l) => (
+              <p key={l.ts + l.body.note}>
+                {new Date(l.ts * 1000).toLocaleString()} · {l.body.note}
+              </p>
+            ))}
+          </form>
+        </>
+      )}
+      {m && page === 4 && (
+        <form
+          key={id(m)}
+          className="card"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            wait(true);
+            try {
+              const result = await api(id(m) + "/ask", {
+                question: new FormData(e.currentTarget).get("q"),
+              });
+              if (current.current && id(current.current) === id(m)) {
+                reply(
+                  result.answer || "Review the proposed rule before saving.",
+                );
+                edit(result.proposal);
+              }
+            } catch (e) {
+              reply(String(e));
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          <h2>Machine health report</h2>
+          {modelBadge}
+          <textarea
+            name="q"
+            defaultValue="Generate a health report, explain anomalies and estimate remaining component life."
+          />
+          <Button className="primary" disabled={busy}>
+            {busy ? "Analyzing…" : "Ask assistant"}
+          </Button>
+          <p className="whitespace-pre-wrap my-4">{answer}</p>
+        </form>
+      )}
+      {!readonly && draft && m && (
+        <dialog open>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              save({ kind: "rule", rule: draft });
+            }}
+          >
+            <h2>Review wear rule · {m.machine}</h2>
+            <label>
+              Component
+              <input
+                required
+                value={draft.name}
+                onChange={(e) => edit({ ...draft, name: e.target.value })}
               />
-              <Button className="primary" disabled={busy}>
-                {busy ? "Analyzing…" : "Ask assistant"}
-              </Button>
-              <p className="whitespace-pre-wrap my-4">{answer}</p>
-            </form>
-          )}
-          {draft && m && (
-            <dialog open>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  save({ kind: "rule", rule: draft });
-                }}
+            </label>
+            <label>
+              Sensor
+              <select
+                value={draft.metric}
+                onChange={(e) => edit({ ...draft, metric: e.target.value })}
               >
-                <h2>Review wear rule · {m.machine}</h2>
-                <label>
-                  Component
+                {!keys.length && <option value="runtime">Runtime only</option>}
+                {keys.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              {Object.entries(fields).map(([x, title]) => (
+                <label key={x}>
+                  {title}
                   <input
+                    type="number"
+                    step="any"
                     required
-                    value={draft.name}
-                    onChange={(e) => edit({ ...draft, name: e.target.value })}
+                    value={draft[x as keyof Rule]}
+                    onChange={(e) =>
+                      edit({ ...draft, [x]: Number(e.target.value) })
+                    }
                   />
                 </label>
-                <label>
-                  Sensor
-                  <select
-                    value={draft.metric}
-                    onChange={(e) => edit({ ...draft, metric: e.target.value })}
-                  >
-                    {!keys.length && (
-                      <option value="runtime">Runtime only</option>
-                    )}
-                    {keys.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  {Object.entries(fields).map(([x, title]) => (
-                    <label key={x}>
-                      {title}
-                      <input
-                        type="number"
-                        step="any"
-                        required
-                        value={draft[x as keyof Rule]}
-                        onChange={(e) =>
-                          edit({ ...draft, [x]: Number(e.target.value) })
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-                <p>
-                  Applies to all samples since{" "}
-                  {draft.since
-                    ? new Date(draft.since * 1000).toLocaleString()
-                    : "registration"}
-                  . Hours above the threshold accrue extra wear after the
-                  sustained period.
-                </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    edit({
-                      ...draft,
-                      used: 0,
-                      since: Math.floor(Date.now() / 1000),
-                    })
-                  }
-                >
-                  Reset for replacement
-                </button>
-                <div className="row mt-4">
-                  <Button type="button" onClick={() => edit(undefined)}>
-                    Cancel
-                  </Button>
-                  <Button className="primary">Apply rule</Button>
-                </div>
-              </form>
-            </dialog>
-          )}
-        </article>
-      </main>
+              ))}
+            </div>
+            <p>
+              Applies to all samples since{" "}
+              {draft.since
+                ? new Date(draft.since * 1000).toLocaleString()
+                : "registration"}
+              . Hours above the threshold accrue extra wear after the sustained
+              period.
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                edit({
+                  ...draft,
+                  used: 0,
+                  since: Math.floor(Date.now() / 1000),
+                })
+              }
+            >
+              Reset for replacement
+            </button>
+            <div className="row mt-4">
+              <Button type="button" onClick={() => edit(undefined)}>
+                Cancel
+              </Button>
+              <Button className="primary">Apply rule</Button>
+            </div>
+          </form>
+        </dialog>
+      )}
     </div>
   );
 }

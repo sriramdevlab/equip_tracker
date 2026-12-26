@@ -1,0 +1,579 @@
+import { useEffect, useState } from "react";
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Tooltip,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Legend,
+} from "recharts";
+import {
+  Activity,
+  PauseCircle,
+  Square,
+  Boxes,
+  CloudOff,
+  TriangleAlert,
+} from "lucide-react";
+import {
+  Data,
+  Asset,
+  customerOf,
+  unassigned,
+  keyOf,
+  machineType,
+  num,
+  display,
+  RequestApi,
+} from "./api";
+import { CustomerSummary, TypeTabs } from "./FleetGroups";
+import type { Save } from "./Companies";
+
+const states = ["running", "idle", "stopped", "fault", "offline"];
+const palette = ["#079882", "#e4a237", "#52689d", "#dc6258", "#98a7b7"];
+const symbols = [Boxes, Activity, PauseCircle, Square, TriangleAlert, CloudOff];
+const stateName = (s: string) => s[0].toUpperCase() + s.slice(1);
+const hours = (s: number) => num(s / 3600, " h");
+const utilization = (run: number, idle: number) =>
+  run + idle ? num((100 * run) / (run + idle), "%") : "—";
+const currentMonth = () =>
+  new Date(Date.now() + 19800000).toISOString().slice(0, 7);
+function elapsed(ts?: number) {
+  if (!ts) return "Never";
+  const h = Math.max(0, (Date.now() / 1000 - ts) / 3600);
+  return h < 1 ? "< 1 hour" : h <= 24 ? num(h, " hours") : num(h / 24, " days");
+}
+type Props = {
+  data: Data;
+  page: number;
+  api: RequestApi;
+  save: Save;
+  detail: (a: Asset) => void;
+  open: (id: string) => void;
+  add: () => void;
+};
+export function FleetViews({
+  data,
+  page,
+  api,
+  save,
+  detail,
+  open,
+  add,
+}: Props) {
+  const [customer, filter] = useState(""),
+    [type, select] = useState(""),
+    [query, search] = useState("");
+  const staff = ["admin", "developer"].includes(data.role);
+  const companies = data.organisations.filter((c) => c.role === "customer");
+  const company = (a: Asset) => companies.find((c) => c.uid === customerOf(a));
+  const base = data.assets.filter(
+    (a) =>
+      (!customer || customerOf(a) === customer) &&
+      [
+        a.machine,
+        a.label,
+        a.serial,
+        a.make,
+        a.model,
+        a.profile,
+        company(a)?.name,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+  const assets = base
+    .filter((a) => !type || a.profile === type)
+    .sort((a, b) => a.machine.localeCompare(b.machine));
+  const manage = page === 14;
+  const customerLink = (a: Asset) =>
+    company(a) ? (
+      <button className="companyLink" onClick={() => open(customerOf(a))}>
+        {company(a)?.name}
+      </button>
+    ) : staff ? (
+      "Unassigned"
+    ) : data.role === "customer" ? (
+      data.organisation?.name
+    ) : (
+      "—"
+    );
+  return (
+    <>
+      <section className="card filters">
+        <div className="row">
+          {staff && (
+            <label>
+              Customer
+              <select
+                aria-label="Customer"
+                value={customer}
+                onChange={(e) => {
+                  filter(e.target.value);
+                  select("");
+                }}
+              >
+                <option value="">All customers</option>
+                {companies.map((c) => (
+                  <option key={c.uid} value={c.uid}>
+                    {c.name}
+                  </option>
+                ))}
+                <option value={unassigned}>Unassigned equipment</option>
+              </select>
+            </label>
+          )}
+          {page !== 0 && (
+            <label className="grow">
+              Find equipment
+              <input
+                placeholder="Equipment ID, serial, make or model"
+                value={query}
+                onChange={(e) => {
+                  search(e.target.value);
+                  select("");
+                }}
+              />
+            </label>
+          )}
+          {manage && (
+            <button className="primary" onClick={add}>
+              + Add equipment
+            </button>
+          )}
+          {customer && customer !== unassigned && (
+            <button onClick={() => open(customer)}>
+              View customer assets ↗
+            </button>
+          )}
+        </div>
+        <TypeTabs assets={base} selected={type} set={select} />
+      </section>
+      {page === 0 && <Dashboard assets={assets} />}
+      {page === 0 && staff && !customer && (
+        <CustomerSummary customers={companies} assets={assets} open={open} />
+      )}
+      {(page === 10 || manage) && (
+        <section className="card overflow-auto">
+          <h2>{assets.length} equipment records</h2>
+          <table>
+            <thead>
+              <tr>
+                {[
+                  "Equipment ID",
+                  "Customer name",
+                  "Serial number",
+                  "Make",
+                  "Model",
+                  "Equipment type",
+                  "Last connected",
+                  manage ? "Actions" : "Summary",
+                ].map((x) => (
+                  <th key={x}>{x}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {assets.map((a) => (
+                <tr key={keyOf(a)}>
+                  <td>
+                    <button onClick={() => detail(a)}>{a.machine}</button>
+                    <small>{a.label !== a.machine && a.label}</small>
+                  </td>
+                  <td>{customerLink(a)}</td>
+                  <td>{a.serial || "—"}</td>
+                  <td>{a.make || "—"}</td>
+                  <td>{a.model || "—"}</td>
+                  <td>{machineType(a.profile)}</td>
+                  <td
+                    title={
+                      a.last_seen
+                        ? new Date(a.last_seen * 1000).toLocaleString()
+                        : ""
+                    }
+                  >
+                    {a.last_seen ? elapsed(a.last_seen) + " ago" : "Never"}
+                    <small>{stateName(a.state)}</small>
+                  </td>
+                  <td>
+                    <div className="flex gap-4">
+                      <button onClick={() => detail(a)}>
+                        {manage ? "Assign / edit" : "View summary →"}
+                      </button>
+                      {manage && (
+                        <button
+                          className="due"
+                          onClick={() => {
+                            if (
+                              confirm(
+                                "Archive " +
+                                  a.machine +
+                                  "? This releases the customer and financier, stops recording telemetry and preserves history.",
+                              )
+                            )
+                              save("archive/" + keyOf(a), {
+                                archived: true,
+                                revision: a.lease.revision || "",
+                              });
+                          }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!assets.length && <p>No equipment matches these filters.</p>}
+        </section>
+      )}
+      {manage && !!data.archived.length && (
+        <section className="card">
+          <h2>Archived equipment</h2>
+          {data.archived.map((x) => (
+            <div className="entry row" key={x.factory + "/" + x.machine}>
+              {x.machine} · {machineType(x.profile)}
+              <button
+                onClick={() =>
+                  save("archive/" + x.factory + "/" + x.machine, {
+                    archived: false,
+                    revision: x.revision,
+                  })
+                }
+              >
+                Restore as unassigned
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+      {page === 11 && <EquipmentReport assets={assets} detail={detail} />}
+      {page === 12 && <Monthly assets={assets} api={api} />}
+    </>
+  );
+}
+function Dashboard({ assets }: { assets: Asset[] }) {
+  const counts = states.map((s, i) => ({
+    state: stateName(s),
+    value: assets.filter((a) => a.state === s).length,
+    fill: palette[i],
+  }));
+  const types = Array.from(new Set(assets.map((a) => a.profile))).map(
+    (profile) => ({
+      name: machineType(profile),
+      ...Object.fromEntries(
+        states.map((s) => [
+          s,
+          assets.filter((a) => a.profile === profile && a.state === s).length,
+        ]),
+      ),
+    }),
+  );
+  return (
+    <>
+      <div className="fleetStats">
+        {[
+          { state: "Total devices", value: assets.length, fill: "#31475e" },
+          ...counts,
+        ].map((c, i) => {
+          const Icon = symbols[i];
+          return (
+            <section className="card" key={c.state}>
+              <Icon size={20} color={c.fill} />
+              <small>{c.state}</small>
+              <strong>{c.value}</strong>
+            </section>
+          );
+        })}
+      </div>
+      {!assets.length ? (
+        <p>No devices in this selection.</p>
+      ) : (
+        <div className="fleetCharts">
+          <section className="card">
+            <h2>Live device status</h2>
+            <div className="relative">
+              <ResponsiveContainer width="100%" height={225}>
+                <PieChart>
+                  <Pie
+                    data={counts.filter((c) => c.value)}
+                    dataKey="value"
+                    nameKey="state"
+                    innerRadius={70}
+                    outerRadius={92}
+                    paddingAngle={2}
+                    isAnimationActive={false}
+                  />
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="ringLabel">
+                <strong>
+                  {num((100 * counts[0].value) / assets.length, "%")}
+                </strong>
+                <small>Running</small>
+              </div>
+            </div>
+            <div className="legend">
+              {counts.map((c) => (
+                <span key={c.state}>
+                  <i style={{ background: c.fill }} />
+                  {c.state} · {c.value}
+                </span>
+              ))}
+            </div>
+          </section>
+          <section className="card">
+            <h2>Devices by equipment type</h2>
+            <ResponsiveContainer
+              width="100%"
+              height={Math.max(270, types.length * 55)}
+            >
+              <BarChart
+                layout="vertical"
+                data={types}
+                margin={{ left: 10, right: 15, top: 16 }}
+              >
+                <CartesianGrid horizontal={false} strokeDasharray="4 4" />
+                <XAxis type="number" allowDecimals={false} />
+                <YAxis width={100} type="category" dataKey="name" />
+                <Tooltip />
+                <Legend />
+                {states.map((s, i) => (
+                  <Bar
+                    key={s}
+                    name={stateName(s)}
+                    dataKey={s}
+                    stackId="status"
+                    fill={palette[i]}
+                    maxBarSize={38}
+                  />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </section>
+        </div>
+      )}
+      <section className="card">
+        <h2>Fleet utilization</h2>
+        <div className="row">
+          <span>Working · {hours(assets.reduce((n, x) => n + x.run, 0))}</span>
+          <span>Idle · {hours(assets.reduce((n, x) => n + x.idle, 0))}</span>
+          <strong>
+            {utilization(
+              assets.reduce((n, x) => n + x.run, 0),
+              assets.reduce((n, x) => n + x.idle, 0),
+            )}{" "}
+            utilized
+          </strong>
+        </div>
+        <p>
+          Based on recorded working and idle time. Offline devices have no fresh
+          sample in the last 20 seconds.
+        </p>
+      </section>
+    </>
+  );
+}
+function EquipmentReport({
+  assets,
+  detail,
+}: {
+  assets: Asset[];
+  detail: (a: Asset) => void;
+}) {
+  if (!assets.length) return <p>No equipment matches these filters.</p>;
+  return (
+    <>
+      {Array.from(new Set(assets.map((a) => a.profile))).map((profile) => {
+        const group = assets.filter((a) => a.profile === profile);
+        const keys = Array.from(
+          new Set(group.flatMap((a) => Object.keys(a.metrics || {}))),
+        );
+        return (
+          <section className="card overflow-auto" key={profile}>
+            <h2>
+              {machineType(profile)} · {group.length}
+            </h2>
+            <table>
+              <thead>
+                <tr>
+                  {[
+                    "Equipment ID",
+                    "Serial number",
+                    "Working hours",
+                    "Idle hours",
+                    "Utilization",
+                    ...keys.map(display),
+                  ].map((x, i) => (
+                    <th key={i}>{x}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {group.map((a) => (
+                  <tr key={keyOf(a)}>
+                    <td>
+                      <button onClick={() => detail(a)}>{a.machine}</button>
+                    </td>
+                    <td>{a.serial || "—"}</td>
+                    <td>{hours(a.run)}</td>
+                    <td>{hours(a.idle)}</td>
+                    <td>{utilization(a.run, a.idle)}</td>
+                    {keys.map((k) => (
+                      <td key={k}>{num(a.metrics?.[k])}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p>
+              Recorded hours exclude the opening meter. Sensor values show the
+              last available snapshot.
+            </p>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+type Times = { running: number; idle: number; stopped: number; fault: number };
+type Month = Record<string, Times & { days: Record<string, Times> }>;
+function total(rows: Times[]) {
+  const sums = { running: 0, idle: 0, stopped: 0, fault: 0 };
+  for (const r of rows)
+    for (const k of Object.keys(sums) as (keyof Times)[]) sums[k] += r[k];
+  return sums;
+}
+function Monthly({ assets, api }: { assets: Asset[]; api: RequestApi }) {
+  const [month, set] = useState(currentMonth),
+    [result, update] = useState<Month>(),
+    [error, fail] = useState("");
+  useEffect(() => {
+    let active = true;
+    update(undefined);
+    fail("");
+    if (!month) return;
+    const load = () =>
+      api("reports/monthly?month=" + month)
+        .then((r) => {
+          if (active) {
+            update(r);
+            fail("");
+          }
+        })
+        .catch((e) => {
+          if (active) fail(String(e));
+        });
+    load();
+    const timer = setInterval(load, 60000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [month, api]);
+  const rows = assets.flatMap((a) =>
+    result?.[keyOf(a)]
+      ? [{ ...result[keyOf(a)], machine: a.machine, id: keyOf(a) }]
+      : [],
+  );
+  const sums = total(rows);
+  const [year, mo] = month.split("-").map(Number);
+  const days = Array.from(
+    { length: month ? new Date(year, mo, 0).getDate() : 0 },
+    (_, i) => {
+      const t = total(rows.map((r) => r.days[i + 1]).filter(Boolean));
+      return {
+        day: i + 1,
+        Working: t.running / 3600,
+        Idle: t.idle / 3600,
+        Stopped: t.stopped / 3600,
+        Fault: t.fault / 3600,
+      };
+    },
+  );
+  return (
+    <section className="card overflow-auto">
+      <div className="row">
+        <h2>Monthly utilization</h2>
+        <input
+          type="month"
+          aria-label="Report month"
+          className="search"
+          max={currentMonth()}
+          value={month}
+          onChange={(e) => set(e.target.value)}
+        />
+      </div>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !result ? (
+        <p>{month ? "Calculating recorded hours…" : "Choose a month."}</p>
+      ) : (
+        <>
+          <div className="row my-5">
+            <strong>{hours(sums.running)} working</strong>
+            <strong>{hours(sums.idle)} idle</strong>
+            <strong>{utilization(sums.running, sums.idle)} utilized</strong>
+          </div>
+          {Object.values(sums).some(Boolean) ? (
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={days}>
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="day" />
+                <YAxis width={45} />
+                <Tooltip formatter={(v) => hours(Number(v) * 3600)} />
+                <Legend />
+                {["Working", "Idle", "Stopped", "Fault"].map((k, i) => (
+                  <Bar key={k} dataKey={k} stackId="hours" fill={palette[i]} />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <p>No recorded intervals for this selection.</p>
+          )}
+          <table>
+            <thead>
+              <tr>
+                {[
+                  "Equipment ID",
+                  "Working",
+                  "Idle",
+                  "Stopped",
+                  "Fault",
+                  "Utilization",
+                ].map((x) => (
+                  <th key={x}>{x}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.machine}</td>
+                  <td>{hours(r.running)}</td>
+                  <td>{hours(r.idle)}</td>
+                  <td>{hours(r.stopped)}</td>
+                  <td>{hours(r.fault)}</td>
+                  <td>{utilization(r.running, r.idle)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            Daily hours in IST · Utilization = working ÷ (working + idle). Gaps
+            over 20 seconds are excluded. Customer filters use current
+            assignments.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

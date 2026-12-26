@@ -31,6 +31,18 @@ export function Register({ save }: { save: Save }) {
             />
           </label>
         ))}
+        <label>
+          Make
+          <input name="make" maxLength={100} />
+        </label>
+        <label>
+          Model
+          <input name="model" maxLength={100} />
+        </label>
+        <label>
+          Serial number
+          <input name="serial" maxLength={100} />
+        </label>
         <datalist id="types">
           {["cnc", "motor", "compressor", "generator", "forklift"].map((t) => (
             <option key={t}>{t}</option>
@@ -84,6 +96,14 @@ export function AssetEditor({ a, save }: { a: Asset; save: Save }) {
         <label>
           Serial number
           <input name="serial" defaultValue={c.serial} />
+        </label>
+        <label>
+          Equipment make
+          <input name="make" defaultValue={c.make} maxLength={100} />
+        </label>
+        <label>
+          Equipment model
+          <input name="model" defaultValue={c.model} maxLength={100} />
         </label>
         <label>
           Meter before first recorded sample (h)
@@ -176,23 +196,25 @@ export function AssetEditor({ a, save }: { a: Asset; save: Save }) {
     </form>
   );
 }
-export function Reviews({ a, save }: { a: Asset; save: Save }) {
+export function Reviews({ a, save }: { a: Asset; save?: Save }) {
   const [busy, wait] = useState(false);
   return (
     <section className="card">
       <div className="row">
         <h2>Residual life reviews</h2>
-        <button
-          className="primary"
-          disabled={busy}
-          onClick={async () => {
-            wait(true);
-            await save("reviews/" + keyOf(a), {});
-            wait(false);
-          }}
-        >
-          {busy ? "Reviewing…" : "Run review"}
-        </button>
+        {save && (
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={async () => {
+              wait(true);
+              await save("reviews/" + keyOf(a), {});
+              wait(false);
+            }}
+          >
+            {busy ? "Reviewing…" : "Run review"}
+          </button>
+        )}
       </div>
       <p>
         Hourly reviews use recorded hours and component estimates. Ollama

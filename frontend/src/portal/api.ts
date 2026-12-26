@@ -57,7 +57,11 @@ export type Asset = {
   machine: string;
   profile: string;
   label: string;
+  make?: string;
+  model?: string;
   serial?: string;
+  idle: number;
+  run: number;
   hours: number;
   lease_hours: number | null;
   state: string;
@@ -72,6 +76,8 @@ export type Asset = {
   outcome: string;
   config: {
     label?: string;
+    make?: string;
+    model?: string;
     serial?: string;
     rated?: number;
     initial?: number;
@@ -85,10 +91,16 @@ export type Asset = {
   reviews: Entry<Review>[];
 };
 export type Data = {
-  role: "admin" | "customer" | "financier";
+  role: "admin" | "developer" | "customer" | "financier";
   organisation?: Company;
   organisations: Company[];
   assets: Asset[];
+  archived: {
+    machine: string;
+    factory: string;
+    profile: string;
+    revision: string;
+  }[];
 };
 export const keyOf = (a: Asset) => a.factory + "/" + a.machine;
 export const num = (n?: number | null, suffix = "") =>
@@ -97,3 +109,10 @@ export const num = (n?: number | null, suffix = "") =>
     : n.toLocaleString("en-IN", { maximumFractionDigits: 2 }) + suffix;
 export const display = (s: string) => s.replaceAll("_", " ");
 export const today = () => new Date().toISOString().slice(0, 10);
+
+export const machineType = (key: string) =>
+  key.toLowerCase() === "cnc"
+    ? "CNC"
+    : key.replace(/[_-]/g, " ").replace(/\b\w/g, (s) => s.toUpperCase());
+export const unassigned = "unassigned";
+export const customerOf = (a: Asset) => a.lease?.customer || unassigned;

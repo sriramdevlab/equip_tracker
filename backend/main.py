@@ -7,7 +7,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from ingestion.mqtt import client,connect
 import threading
 from datetime import datetime,timezone
-from . import store, ollama, identity, portfolio, reviews
+from . import store, ollama, identity, portfolio, reviews, feed, reports
 from .identity import admin as access
 from .analytics import analyse
 
@@ -18,6 +18,9 @@ class Device(BaseModel):
     machine:Slug
     device_id:Slug
     profile:Slug
+    make:str=Field(default="",max_length=100)
+    model:str=Field(default="",max_length=100)
+    serial:str=Field(default="",max_length=100)
 
 class Sample(BaseModel):
     model_config=ConfigDict(strict=True,allow_inf_nan=False)
@@ -42,19 +45,49 @@ class Rule(BaseModel):
     factor:float=Field(ge=1,le=100)
     warn:float=Field(ge=0,le=100)
 
-def ingest(topic,payload):
-    _,_,tenant,f,m,kind=topic.split("/")
-    if kind!="telemetry" or not all(re.fullmatch("[a-zA-Z0-9_-]{1,64}",x) for x in (tenant,f,m)) or len(payload)>16384: return
-    s=Sample.model_validate_json(payload)
+def ingest(topic,payload,qos=None):
+    parts=topic.split("/")
+    if len(parts)!=6 or parts[:2]!=["industrial","v1"]:
+        return
+    _,_,tenant,f,m,kind=parts
+    if kind!="telemetry" or not all(re.fullmatch("[a-zA-Z0-9_-]{1,64}",x) for x in (tenant,f,m)):
+        return
+    if len(payload)>16384:
+        return feed.record(topic,None,"Oversized payload",qos=qos)
+    try:
+        s=Sample.model_validate_json(payload)
+    except ValueError:
+        return feed.record(topic,None,"Invalid telemetry schema",qos=qos)
     device=store.read(tenant,"device",f,m,1)
-    if not device or s.machine_id!=m or s.timestamp>time.time()+5 or s.timestamp<1: return
-    d=device[0]["body"]
-    if s.device_id!=d["device_id"] or s.machine_type!=d["profile"]: return
-    store.put(tenant,f,m,"telemetry",s.model_dump(),s.message_id,s.timestamp)
+    reason=None
+    if not device:
+        reason="Unregistered machine"
+    elif store.archived(tenant,f,m):
+        reason="Archived equipment"
+    elif s.machine_id!=m or s.device_id!=device[0]["body"]["device_id"] or s.machine_type!=device[0]["body"]["profile"]:
+        reason="Registration mismatch"
+    elif s.timestamp>time.time()+5 or s.timestamp<1:
+        reason="Invalid timestamp"
+    if reason:
+        return feed.record(topic,s.device_id,reason,qos=qos)
+    data=s.model_dump()
+    store.put(tenant,f,m,"telemetry",data,s.message_id,s.timestamp)
+    feed.record(topic,s.device_id,None,data,qos)
+
 
 def receive(c,u,msg):
-    try: ingest(msg.topic,msg.payload)
-    except Exception: logging.exception("MQTT sample rejected")
+    if msg.topic.startswith(feed.PREFIX):
+        return feed.echo(msg.topic,msg.payload)
+    try:
+        ingest(msg.topic,msg.payload,msg.qos)
+    except Exception:
+        feed.record(msg.topic,None,"Processing error",qos=msg.qos)
+        logging.exception("MQTT sample rejected")
+
+
+def subscribe(c,*args):
+    c.subscribe("industrial/v1/+/+/+/telemetry",1)
+    c.subscribe(feed.PREFIX+"+/+",1)
 
 broker=client()
 @asynccontextmanager
@@ -64,7 +97,7 @@ async def lifespan(app):
             m=f"cnc-{i:03}"
             d=Device(factory="plant-1",machine=m,profile="cnc",device_id="sim-"+m)
             store.put("demo",d.factory,m,"device",d.model_dump(),"registration")
-    broker.on_connect=lambda c,*args:c.subscribe("industrial/v1/+/+/+/telemetry",1)
+    broker.on_connect=subscribe
     broker.on_message=receive
     connect(broker)
     stop=threading.Event()
@@ -78,6 +111,7 @@ app=FastAPI(lifespan=lifespan)
 
 app.include_router(identity.router)
 app.include_router(portfolio.router)
+app.include_router(reports.router)
 
 @app.get("/api/portfolio")
 def dashboard(a=Depends(identity.identity)):
@@ -86,7 +120,7 @@ def dashboard(a=Depends(identity.identity)):
 @app.post("/api/reviews/{f}/{m}")
 def review(f:Slug,m:Slug,a=Depends(access)):
     device=store.read(a[0],"device",f,m,1)
-    if not device: raise HTTPException(404)
+    if not device or store.archived(a[0],f,m): raise HTTPException(404)
     return reviews.assess(a[0],device[0]["body"],overview)
 
 @app.post("/api/devices")
@@ -134,9 +168,10 @@ def overview(t,d,start=None):
     return dict(**d,limits=limits,missing=missing,lease_seconds=seconds,history=samples[-120:],log=events("service"),**result)
 
 @app.get("/api/fleet")
-def fleet(a=Depends(access)):
-    return dict(connected=broker.is_connected(),profiles=sorted(set(profiles)|{d["body"]["profile"] for d in store.read(a[0],"device")}),cloud=bool(store.url),
-        machines=[overview(a[0],d["body"]) for d in store.read(a[0],"device")])
+def fleet(a=Depends(identity.staff)):
+    devices=list(store.devices(a[0]))
+    return dict(connected=broker.is_connected(),profiles=sorted(set(profiles)|{d["body"]["profile"] for d in devices}),cloud=bool(store.url),
+        machines=[overview(a[0],d["body"]) for d in devices])
 
 class Change(BaseModel):
     kind:Literal["service","limits","rule"]
@@ -146,29 +181,32 @@ class Change(BaseModel):
 
 @app.post("/api/{f}/{m}/change")
 def change(f:Slug,m:Slug,data:Change,a=Depends(access)):
-    if not store.read(a[0],"device",f,m): raise HTTPException(404)
+    if store.archived(a[0],f,m) or not store.read(a[0],"device",f,m): raise HTTPException(404)
     if data.kind=="rule" and not data.rule: raise HTTPException(422)
     body=data.rule.model_dump() if data.kind=="rule" else data.model_dump()
     store.put(a[0],f,m,data.kind,dict(**body,actor=a[1]),id=str(time.time_ns()))
     return {"ok":True}
 
 @app.get("/api/ollama")
-def model_status(a=Depends(access)):
+def model_status(a=Depends(identity.staff)):
     return ollama.status()
 
 class Question(BaseModel):
     question:str=Field(max_length=1500)
 
 @app.post("/api/{f}/{m}/ask")
-def ask(f:Slug,m:Slug,q:Question,a=Depends(access)):
+def ask(f:Slug,m:Slug,q:Question,a=Depends(identity.staff)):
     device=store.read(a[0],"device",f,m)
-    if not device: raise HTTPException(404)
+    if not device or store.archived(a[0],f,m): raise HTTPException(404)
     data=overview(a[0],device[0]["body"])
     data.pop("history")
     messages=[dict(role="system",content="Call inspect_machine before answering. Explain residual life estimates and uncertainty. Never claim to modify settings. For a requested rule change call propose_rule for human review."),dict(role="user",content=q.question)]
     tools=[dict(type="function",function=dict(name=name,description=desc,parameters=params)) for name,desc,params in [
         ("inspect_machine","Read current condition, alerts and remaining hours",{"type":"object","properties":{}}),
         ("propose_rule","Draft a component wear rule",Rule.model_json_schema())]]
+    if a[2]=="developer":
+        tools=tools[:1]
+        messages[0]["content"]="Read only. Use inspect_machine and explain measurements. You cannot propose or change rules."
     try:
         for _ in range(4):
             with httpx.Client(timeout=120) as client:
@@ -181,7 +219,7 @@ def ask(f:Slug,m:Slug,q:Question,a=Depends(access)):
             if not msg.get("tool_calls"): return {"answer":"Ollama · "+ollama.MODEL+"\n"+msg["content"]}
             for call in msg["tool_calls"]:
                 fn=call["function"]
-                if fn["name"]=="propose_rule": return {"proposal":Rule.model_validate(fn["arguments"])}
+                if fn["name"]=="propose_rule" and a[2]=="admin": return {"proposal":Rule.model_validate(fn["arguments"])}
                 messages.append(dict(role="tool",content=json.dumps(data) if fn["name"]=="inspect_machine" else "Unknown tool"))
     except (httpx.HTTPError,ValueError,KeyError): pass
     return {"answer":"Local analysis · Ollama unavailable or tool call incomplete.\n"+str(data["health"])+" health score. "+", ".join(data["alerts"])+"\n"+"\n".join(f'{r["name"]}: {r["left"]:.1f} estimated hours left' for r in data["components"])}
@@ -190,11 +228,19 @@ class LifeQuestion(Question):
     component:str=Field(min_length=1,max_length=60)
 
 @app.post("/api/{f}/{m}/life")
-def life(f:Slug,m:Slug,q:LifeQuestion,a=Depends(access)):
+def life(f:Slug,m:Slug,q:LifeQuestion,a=Depends(identity.staff)):
     from .life_agent import life_report
     device=store.read(a[0],"device",f,m,1)
-    if not device: raise HTTPException(404)
+    if not device or store.archived(a[0],f,m): raise HTTPException(404)
     machine=overview(a[0],device[0]["body"])
     rule=next((r for r in machine["components"] if r["name"]==q.component),None)
     if not rule: raise HTTPException(404,"Component not found")
     return life_report(machine,rule,q.question)
+
+@app.get("/api/mqtt/feed")
+def mqtt_feed(device_id:Slug=None,a=Depends(identity.staff)):
+    return feed.inspect(a[0],device_id,broker.is_connected())
+
+@app.post("/api/mqtt/probe")
+def mqtt_probe(a=Depends(identity.staff)):
+    return feed.probe(a[0],broker)

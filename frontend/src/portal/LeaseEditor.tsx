@@ -4,10 +4,12 @@ import type { Save } from "./Companies";
 export default function LeaseEditor({
   a,
   companies,
+  openCompany,
   save,
 }: {
   a: Asset;
   companies: Company[];
+  openCompany: (uid: string) => void;
   save: Save;
 }) {
   const l = a.lease;
@@ -16,7 +18,17 @@ export default function LeaseEditor({
   const [outcome, decide] = useState(a.outcome);
   const [start, date] = useState(l.start || today());
   const company = (uid?: string) =>
-    companies.find((c) => c.uid === uid)?.name || "Unassigned";
+    uid ? (
+      <button
+        type="button"
+        className="companyLink"
+        onClick={() => openCompany(uid)}
+      >
+        {companies.find((c) => c.uid === uid)?.name}
+      </button>
+    ) : (
+      "Unassigned"
+    );
   const options = (role: string) =>
     companies
       .filter((c) => c.role === role)

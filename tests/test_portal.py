@@ -44,9 +44,20 @@ def test_role_lifecycle(api,monkeypatch):
         auth=sign(api,email)
         assert view(auth)==[]
         assert api.get("/api/fleet",headers=auth).status_code==403
+        assert api.get("/api/mqtt/feed",headers=auth).status_code==403
+        assert api.post("/api/mqtt/probe",headers=auth).status_code==403
         assert api.post("/api/organisations",headers=auth,json={}).status_code==403
     customer=sign(api,"customer@example.test")
     finance=sign(api,"financier@example.test")
+    changes=dict(name="New name",phone="123",contact="Manager",address="Chennai")
+    assert api.post("/api/profile",headers=finance,json=changes).status_code==403
+    assert api.post("/api/profile",headers=customer,json=dict(changes,role="admin")).status_code==422
+    assert api.post("/api/organisations/"+users["financier"],headers=customer,json=changes).status_code==403
+    updated=api.post("/api/profile",headers=customer,json=changes).json()
+    assert updated["role"]=="customer" and updated["uid"]==users["customer"]
+    assert updated["email"]=="customer@example.test"
+    assert api.get("/api/portfolio",headers=customer).json()["organisation"]["name"]=="New name"
+    assert api.get("/api/portfolio",headers=finance).json()["organisation"]["name"]=="financier"
     post("devices",dict(factory="f",machine="pump1",profile="water_pump",device_id="p"))
     post("devices",dict(factory="f",machine="pump2",profile="water_pump",device_id="p2"))
     path="f/pump1"
@@ -87,3 +98,74 @@ def test_buyback_forecast():
     assert life({"rated":1000,"initial":100},36000,lease)["at_buyback"]==90
     assert life({},36000,lease)["at_buyback"] is None
     assert life({"rated":1000},36000,{})["at_buyback"] is None
+
+
+def test_developer_permissions_and_feed(api):
+    from backend import feed
+    admin=dict(email="admin@example.test",password="test-only-password")
+    assert api.post("/api/setup",json=admin).is_success
+    staff=sign(api,admin["email"])
+    account=api.post("/api/developers",headers=staff,json={**admin,"email":"dev@example.test"}).json()
+    dev=sign(api,account["email"])
+    for i in (1,2):
+        d=dict(factory="lab",machine=f"unit{i}",profile="cnc",device_id=f"board{i}")
+        assert api.post("/api/devices",headers=staff,json=d).is_success
+        ingest(f'industrial/v1/demo/lab/unit{i}/telemetry', json.dumps(dict(
+            schema_version="1.0",message_id="a",timestamp=int(time.time()),machine_id=d["machine"],
+            machine_type="cnc",device_id=d["device_id"],state="running",metrics={"temp":42})),1)
+    feed.record("industrial/v1/other/lab/unit1/telemetry","board1","not ours")
+    assert len(api.get("/api/portfolio",headers=dev).json()["assets"])==2
+    assert api.get("/api/fleet",headers=dev).is_success
+    report=api.get("/api/mqtt/feed?device_id=board1",headers=dev).json()
+    assert len(report["events"])==len(report["devices"])==1
+    assert report["devices"][0]["live"]
+    assert report["events"][0]["sample"]["metrics"]=={"temp":42}
+    for route in ["devices","developers","organisations","profile","lab/unit1/change","assets/lab/unit1","assignments/lab/unit1","reviews/lab/unit1","organisations/"+account["uid"]]:
+        assert api.post("/api/"+route,headers=dev,json={"name":"Forbidden"}).status_code==403
+    assert api.get("/api/developers",headers=dev).status_code==403
+    assert api.post("/api/developers/"+account["uid"],headers=staff,json={"active":False}).is_success
+    assert api.get("/api/mqtt/feed",headers=dev).status_code==401
+
+
+def test_month_boundaries():
+    from backend.reports import summarize,bounds
+    start,end=bounds("2024-02")
+    assert end-start==29*86400
+    def reading(ts,state):
+        return {"ts":ts,"body":{"state":state}}
+    result=summarize([reading(end+3,"idle"),reading(end-7,"running"),
+        reading(start+86404,"stopped"),reading(start+86394,"idle"),
+        reading(start+5,"fault"),reading(start-4,"running")],start,end)
+    assert result["running"]==12 and result["idle"]==10
+    assert result["days"]["1"]["idle"]==6
+    assert result["days"]["2"]["idle"]==4
+    assert result["days"]["29"]["running"]==7
+    assert result["fault"]==0
+
+
+def test_register_archive_and_user_list(api):
+    account=dict(email="staff@example.test",password="test-only-password")
+    api.post("/api/setup",json=account)
+    headers=sign(api,account["email"])
+    device=dict(factory="f",machine="m",device_id="test1",profile="motor",
+                serial="SN123",make="TestCo",model="M1")
+    assert api.post("/api/devices",headers=headers,json=device).is_success
+    user=api.post("/api/organisations",headers=headers,json=dict(account,email="org@example.test",name="Example",role="customer")).json()
+    partner=sign(api,user["email"])
+    assert api.get("/api/users",headers=partner).status_code==403
+    users=api.get("/api/users",headers=headers).json()
+    assert {u["role"] for u in users}=={"admin","customer"}
+    assert all("digest" not in u for u in users)
+    assert api.post("/api/users/"+user["uid"],headers=headers,json={"active":False}).is_success
+    assert api.get("/api/portfolio",headers=partner).status_code==401
+    assert api.post("/api/users/"+user["uid"],headers=headers,json={"active":True}).is_success
+    partner=sign(api,user["email"])
+    assert api.post("/api/archive/f/m",headers=partner,json={"archived":True}).status_code==403
+    assert api.get("/api/reports/monthly?month=2024-02",headers=partner).json()=={}
+    assert api.post("/api/archive/f/m",headers=headers,json={"archived":True}).is_success
+    listing=api.get("/api/portfolio",headers=headers).json()
+    assert not listing["assets"] and not api.get("/api/fleet",headers=headers).json()["machines"]
+    revision=listing["archived"][0]["revision"]
+    assert api.post("/api/archive/f/m",headers=headers,json={"archived":False,"revision":revision}).is_success
+    restored=api.get("/api/portfolio",headers=headers).json()["assets"][0]
+    assert restored["serial"]=="SN123" and restored["model"]=="M1" and restored["make"]=="TestCo"

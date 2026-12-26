@@ -262,7 +262,7 @@ export default function LifePanel({
   ask,
 }: {
   m: Machine;
-  edit: (r: Rule) => void;
+  edit?: (r: Rule) => void;
   ask: Ask;
 }) {
   const [selected, pick] = useState("");
@@ -309,9 +309,11 @@ export default function LifePanel({
           <div>
             <div className="row">
               <strong>{r.name}</strong>
-              <button onClick={() => edit(r)}>
-                <Settings2 size={16} /> Edit rule
-              </button>
+              {edit && (
+                <button onClick={() => edit(r)}>
+                  <Settings2 size={16} /> Edit rule
+                </button>
+              )}
             </div>
             <div className="lifeGauges">
               <Gauge

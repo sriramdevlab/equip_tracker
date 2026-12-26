@@ -102,7 +102,6 @@ function App() {
           }
         }}
       >
-        <small>AXON / EQUIPMENT PORTAL</small>
         <h1>{first ? "Create Axon admin" : "Sign in"}</h1>
         <p>
           {first

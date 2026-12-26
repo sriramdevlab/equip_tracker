@@ -35,3 +35,49 @@ def read(tenant,kind,factory=None,machine=None,limit=720,offset=0):
         return [dict(r,body=json.loads(r["body"])) for r in con.execute(
             "select * from monitoring where "+" and ".join(k+"=?" for k in where)+
             " order by ts desc,id desc limit ? offset ?",[*where.values(),limit,offset])]
+
+
+def records(tenant,kind,factory=None,machine=None):
+    offset=0
+    while True:
+        rows=read(tenant,kind,factory,machine,720,offset)
+        yield from rows
+        if len(rows)<720:
+            return
+        offset+=len(rows)
+
+
+def archived(t,f,m):
+    rows=read(t,"lease",f,m,1)
+    return bool(rows and rows[0]["body"].get("outcome")=="archived")
+
+
+def devices(t):
+    for row in records(t,"device"):
+        if not archived(t,row["factory"],row["machine"]):
+            yield row
+
+
+def month_readings(tenant,factory,machine,start,end):
+    """Read only the reporting window, including neighbours for boundary intervals."""
+    if start>=end:
+        return
+    if url:
+        offset=0
+        while True:
+            params={"tenant":"eq."+tenant,"factory":"eq."+factory,"machine":"eq."+machine,
+                    "kind":"eq.telemetry","and":f"(ts.gte.{start-20},ts.lte.{end+20})",
+                    "order":"ts.desc,id.desc","limit":720,"offset":offset,"select":"ts,body"}
+            rows=api.get("monitoring",params=params).raise_for_status().json()
+            yield from rows
+            if len(rows)<720:
+                return
+            offset+=len(rows)
+    else:
+        with sqlite3.connect(db) as con:
+            rows=con.execute("""select ts,json_extract(body,'$.state') from monitoring
+                where tenant=? and factory=? and machine=? and kind='telemetry'
+                and ts between ? and ? order by ts desc,id desc""",
+                (tenant,factory,machine,start-20,end+20))
+            for ts,state in rows:
+                yield {"ts":ts,"body":{"state":state}}

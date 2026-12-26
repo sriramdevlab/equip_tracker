@@ -66,7 +66,7 @@ def schedule(stop,overview):
             if store.url:
                 tenants={r["tenant"] for r in store.api.get("memberships",params={"select":"tenant","role":"eq.admin"}).raise_for_status().json()}
             for t in tenants:
-                for d in store.read(t,"device"):
+                for d in store.devices(t):
                     if stop.is_set():
                         return
                     last=store.read(t,"assessment",d["factory"],d["machine"],1)
