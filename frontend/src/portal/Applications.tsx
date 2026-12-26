@@ -1,0 +1,643 @@
+import { useEffect, useState } from "react";
+import { Data, RequestApi, keyOf, num, today } from "./api";
+
+const companyFields = {
+  legal_name: "Legal business name",
+  entity: "Entity type",
+  gstin: "GSTIN (if registered)",
+  registration: "MCA CIN / LLPIN (if applicable)",
+  incorporated: "Incorporation / formation date",
+  address: "Registered address",
+  signatory: "Authorized signatory",
+  phone: "Contact phone",
+  email: "Contact email",
+};
+const equipmentFields = {
+  equipment: "Equipment type",
+  model: "Make and model",
+  supplier: "Supplier",
+  quote_number: "Quotation reference",
+  quote_date: "Quotation date",
+  price: "Quoted total incl. taxes (₹)",
+  site: "Installation address",
+};
+type Fields = Record<string, string>;
+type Application = {
+  id: string;
+  revision: string;
+  stage: string;
+  customer: string;
+  financier?: string;
+  partner?: string;
+  request: {
+    company: Fields;
+    equipment: string;
+    model: string;
+    price: number;
+    supplier: string;
+    quote_number: string;
+    quote_date: string;
+    site: string;
+  };
+  files: Fields;
+  verification: Fields;
+  history: { stage: string; at: number; role: string; note: string }[];
+  terms?: {
+    monthly: number;
+    deposit: number;
+    refund: number;
+    conditions: string;
+  };
+  lease?: { factory: string; machine: string; start: string; due: string };
+};
+const money = (n: number) => "₹" + num(n);
+const types: Fields = {
+  incorporated: "date",
+  quote_date: "date",
+  price: "number",
+  email: "email",
+  phone: "tel",
+};
+function FieldsGrid({
+  labels,
+  values,
+  edit = false,
+}: {
+  labels: Fields;
+  values: Record<string, unknown>;
+  edit?: boolean;
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {Object.entries(labels).map(([key, label]) => (
+        <label key={key}>
+          {label}
+          {edit ? (
+            <input
+              name={key}
+              type={types[key] || "text"}
+              defaultValue={String(values[key] ?? "")}
+              required={!["gstin", "registration"].includes(key)}
+              max={types[key] === "date" ? today() : undefined}
+              min={key === "price" ? 0.01 : undefined}
+              step={key === "price" ? 0.01 : undefined}
+              placeholder={
+                key === "entity"
+                  ? "Private limited, LLP, partnership…"
+                  : undefined
+              }
+            />
+          ) : (
+            <strong className="block">
+              {key === "price"
+                ? money(Number(values[key]))
+                : String(values[key] || "—")}
+            </strong>
+          )}
+        </label>
+      ))}
+    </div>
+  );
+}
+async function pdf(file: File) {
+  if (!file.size) return "";
+  if (file.size > 2097152) throw Error("Each PDF must be 2 MB or smaller.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let raw = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(raw);
+}
+export default function Applications({
+  api,
+  data,
+}: {
+  api: RequestApi;
+  data: Data;
+}) {
+  const [items, set] = useState<Application[]>([]),
+    [selected, pick] = useState(""),
+    [editing, edit] = useState(false),
+    [customer, choose] = useState(""),
+    [busy, wait] = useState(false),
+    [error, fail] = useState(""),
+    [loaded, ready] = useState(false);
+  const admin = data.role === "admin",
+    customerRole = data.role === "customer";
+  const customers = data.organisations.filter((c) => c.role === "customer");
+  const uid = admin ? customer : data.organisation?.uid || "";
+  const account = admin
+    ? customers.find((c) => c.uid === uid)
+    : data.organisation;
+  const item = items.find((x) => x.id === selected);
+  const previous = items.find((x) => x.customer === uid);
+  const company = item?.request.company ||
+    previous?.request.company || {
+      legal_name: account?.name,
+      email: account?.email,
+      address: account?.address,
+      phone: account?.phone,
+      signatory: account?.contact,
+    };
+  async function run(fn: () => Promise<void>) {
+    wait(true);
+    fail("");
+    try {
+      await fn();
+    } catch (e) {
+      fail(String(e));
+      window.scrollTo(0, 0);
+    } finally {
+      wait(false);
+    }
+  }
+  function refresh() {
+    return run(async () => {
+      const rows: Application[] = await api("applications");
+      set(rows);
+      ready(true);
+      if (selected && !rows.some((x) => x.id === selected)) pick("");
+    });
+  }
+  useEffect(() => {
+    refresh();
+  }, [api]);
+  async function post(path: string, body: unknown) {
+    const result: Application = await api("applications" + path, body);
+    if (data.role === "financier" && !result.financier) {
+      set((rows) => rows.filter((x) => x.id !== result.id));
+      pick("");
+    } else {
+      set((rows) => [result, ...rows.filter((x) => x.id !== result.id)]);
+      pick(result.id);
+    }
+    edit(false);
+    window.scrollTo(0, 0);
+  }
+  function download(kind: string) {
+    run(async () => {
+      const result = await api("applications/" + selected + "/files/" + kind);
+      const url = URL.createObjectURL(
+        new Blob(
+          [Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0))],
+          { type: "application/pdf" },
+        ),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = kind + "-" + selected.slice(0, 8) + ".pdf";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    });
+  }
+  const stage = item?.stage;
+  const review = admin && stage === "Company review",
+    offer = data.role === "financier" && stage === "NBFC review",
+    accept = customerRole && stage === "Offer ready",
+    activate = admin && stage === "Offer accepted",
+    start = admin && stage === "Submitted";
+  const matches = data.assets.filter(
+    (x) =>
+      x.lease?.outcome === "leased" &&
+      x.lease.years === 5 &&
+      x.lease.customer === item?.customer &&
+      x.lease.financier === item?.financier,
+  );
+  return (
+    <div className="applications">
+      <div className="row mb-4">
+        {editing || item ? (
+          <button
+            disabled={busy}
+            onClick={() => {
+              edit(false);
+              pick("");
+              fail("");
+            }}
+          >
+            ← All requests
+          </button>
+        ) : (
+          <small>{items.length} requests · One device per application</small>
+        )}
+        {!editing && (
+          <button disabled={busy} onClick={refresh}>
+            Refresh status
+          </button>
+        )}
+        {!editing && !item && (admin || customerRole) && (
+          <button
+            disabled={!loaded || busy}
+            className="primary"
+            onClick={() => {
+              choose("");
+              edit(true);
+            }}
+          >
+            + New lease request
+          </button>
+        )}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {!loaded && !error && <p>Loading requests…</p>}
+      {editing ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = new FormData(e.currentTarget);
+            run(async () => {
+              const fields = (labels: Fields) =>
+                Object.fromEntries(
+                  Object.keys(labels).map((k) => [
+                    k,
+                    String(form.get(k)).trim(),
+                  ]),
+                );
+              const profile = fields(companyFields);
+              for (const key of ["gstin", "registration"])
+                profile[key] = profile[key].toUpperCase();
+              await post(item ? "/" + item.id + "/resubmit" : "", {
+                customer: uid,
+                revision: item?.revision || "",
+                request: {
+                  company: profile,
+                  ...fields(equipmentFields),
+                  consent: true,
+                },
+                quote: await pdf(form.get("quote") as File),
+                supporting: await pdf(form.get("supporting") as File),
+              });
+            });
+          }}
+        >
+          <section className="card">
+            <h2>1 · Company details</h2>
+            {admin && (
+              <label>
+                Customer account
+                <select
+                  required
+                  disabled={!!item}
+                  value={uid}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value="">Select a customer</option>
+                  {customers.map((c) => (
+                    <option key={c.uid} value={c.uid}>
+                      {c.name} · {c.email}
+                    </option>
+                  ))}
+                </select>
+                {!customers.length &&
+                  "Create a customer under Admin → Customers first."}
+              </label>
+            )}
+            <FieldsGrid
+              key={uid}
+              labels={companyFields}
+              values={company}
+              edit
+            />
+            <small>
+              GSTIN and MCA details are reviewed manually. No government lookup
+              is connected.
+            </small>
+          </section>
+          <section className="card">
+            <h2>2 · One device and supplier quote</h2>
+            <FieldsGrid
+              labels={equipmentFields}
+              values={item?.request || {}}
+              edit
+            />
+          </section>
+          <section className="card">
+            <h2>3 · Documents and consent</h2>
+            <p>
+              PDF only, up to 2 MB per file. Use sample documents for this demo.{" "}
+              {item && "Leave files empty to retain earlier uploads."}
+            </p>
+            <label>
+              Supplier quotation
+              <input
+                type="file"
+                name="quote"
+                required={!item}
+                accept="application/pdf"
+              />
+            </label>
+            <label>
+              Company registration, GST or supporting documents (optional
+              combined PDF)
+              <input type="file" name="supporting" accept="application/pdf" />
+            </label>
+            <p>
+              Five-year lease · The NBFC will propose the rental, deposit and
+              money-back amount. Any refund depends on the signed agreement and
+              its conditions.
+            </p>
+            <label>
+              <input type="checkbox" required style={{ width: "auto" }} /> I
+              confirm authorization to share these details and documents with
+              Axon and the selected NBFC for review.
+            </label>
+            <button className="primary" disabled={busy}>
+              {busy
+                ? "Saving…"
+                : item
+                  ? "Resubmit request"
+                  : "Submit for review"}
+            </button>
+          </section>
+        </form>
+      ) : !item ? (
+        <section className="card">
+          <h2>Lease requests</h2>
+          {loaded && !items.length && (
+            <p>
+              {data.role === "financier"
+                ? "Requests assigned to your NBFC appear here."
+                : "No applications yet. Start with a supplier quote for one device."}
+            </p>
+          )}
+          {items.map((x) => (
+            <button
+              className="applicationRow"
+              key={x.id}
+              onClick={() => {
+                pick(x.id);
+                fail("");
+              }}
+            >
+              <span>
+                <strong>
+                  {x.request.equipment} · {x.request.model}
+                </strong>
+                <small className="block">
+                  {x.request.company.legal_name} · #{x.id.slice(0, 8)}
+                </small>
+              </span>
+              <span>{money(x.request.price)}</span>
+              <b>{x.stage} →</b>
+            </button>
+          ))}
+        </section>
+      ) : (
+        <div key={item.revision}>
+          <section className="card">
+            <div className="row">
+              <h2>
+                {item.request.company.legal_name} · #{item.id.slice(0, 8)}
+              </h2>
+              <strong>{item.stage}</strong>
+            </div>
+            <p>
+              {item.partner || "NBFC pending"} · 60 months · KYC:{" "}
+              {item.verification.kyc} · MCA: {item.verification.mca}
+            </p>
+            <p className="rounded-lg bg-teal-50 p-3">
+              {
+                (
+                  {
+                    Submitted:
+                      "Axon will review the company details and supplier quote.",
+                    "Company review":
+                      "Axon is checking the documents before selecting an NBFC.",
+                    "Changes requested":
+                      "Review the feedback below, update the application and resubmit.",
+                    "NBFC review":
+                      "The selected financing partner is reviewing the application.",
+                    "Offer ready":
+                      "The customer can now review the rental and five-year money-back conditions.",
+                    "Offer accepted":
+                      "Axon will link the signed lease to the assigned equipment.",
+                    "Lease activated":
+                      "The lease was linked. Check the signed agreement for refund eligibility.",
+                    Declined: "This request has closed.",
+                  } as Fields
+                )[item.stage]
+              }
+            </p>
+            <ol className="leaseTimeline">
+              {item.history.map((h, i) => (
+                <li key={i}>
+                  <strong>{h.stage}</strong>
+                  <small>
+                    {new Date(h.at * 1000).toLocaleString()} · {h.role}
+                  </small>
+                  {h.note && <p>{h.note}</p>}
+                </li>
+              ))}
+            </ol>
+            {stage === "Changes requested" && (admin || customerRole) && (
+              <button
+                className="primary"
+                onClick={() => {
+                  choose(item.customer);
+                  edit(true);
+                }}
+              >
+                Edit and resubmit
+              </button>
+            )}
+            {item.lease && (
+              <p>
+                Equipment {item.lease.factory}/{item.lease.machine} · Started{" "}
+                {item.lease.start} · Five-year review due {item.lease.due}
+              </p>
+            )}
+          </section>
+          <section className="card">
+            <h2>Equipment and quote</h2>
+            <FieldsGrid labels={equipmentFields} values={item.request} />
+            {Object.keys(item.files).map((k) => (
+              <button key={k} disabled={busy} onClick={() => download(k)}>
+                ↓ {k === "quote" ? "Supplier quote" : "Company documents"} (PDF)
+              </button>
+            ))}
+            <details>
+              <summary>Company and signatory details</summary>
+              <FieldsGrid
+                labels={companyFields}
+                values={item.request.company}
+              />
+            </details>
+          </section>
+          {item.terms && (
+            <section className="card">
+              <h2>Five-year offer · {item.partner}</h2>
+              <div className="row">
+                <strong>{money(item.terms.monthly)} / month × 60</strong>
+                <span>Deposit {money(item.terms.deposit)}</span>
+                <strong>
+                  Money back after year 5 · {money(item.terms.refund)}
+                </strong>
+              </div>
+              <p>{item.terms.conditions}</p>
+              <small>
+                Subject to the signed agreement. Accepting here records your
+                decision only. No funds are transferred.
+              </small>
+            </section>
+          )}
+          {(start || review || offer || accept || activate) && (
+            <form
+              className="card"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                const action = (
+                  (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement
+                )?.value;
+                const asset = matches.find(
+                  (x) => keyOf(x) === form.get("asset"),
+                );
+                if (!action) return;
+                run(() =>
+                  post("/" + item.id + "/decision", {
+                    action,
+                    revision: item.revision,
+                    note: form.get("note"),
+                    financier:
+                      action === "forward" ? form.get("partner") : undefined,
+                    terms:
+                      action === "offer"
+                        ? Object.fromEntries(
+                            ["monthly", "deposit", "refund", "conditions"].map(
+                              (k) => [k, form.get(k)],
+                            ),
+                          )
+                        : undefined,
+                    factory: asset?.factory,
+                    machine: asset?.machine,
+                  }),
+                );
+              }}
+            >
+              <h2>Next step</h2>
+              {review && (
+                <>
+                  <label>
+                    NBFC partner
+                    <select name="partner" required>
+                      <option value="">Select NBFC</option>
+                      {data.organisations
+                        .filter((c) => c.role === "financier")
+                        .map((c) => (
+                          <option key={c.uid} value={c.uid}>
+                            {c.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    <input type="checkbox" required style={{ width: "auto" }} />{" "}
+                    I reviewed the company details and applicable KYC and MCA
+                    documents manually.
+                  </label>
+                </>
+              )}
+              {offer && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {["monthly", "deposit", "refund"].map((k, i) => (
+                      <label key={k}>
+                        {
+                          [
+                            "Monthly rental (₹)",
+                            "Deposit (₹)",
+                            "Year 5 money back (₹)",
+                          ][i]
+                        }
+                        <input
+                          name={k}
+                          type="number"
+                          min={i === 1 ? 0 : 0.01}
+                          step="0.01"
+                          required
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <label>
+                    Money-back conditions, responsible party and exclusions
+                    <textarea
+                      name="conditions"
+                      minLength={10}
+                      maxLength={1500}
+                      required
+                    />
+                  </label>
+                </>
+              )}
+              {activate && (
+                <label>
+                  Assign the equipment under Admin → Equipment first, then link
+                  its matching five-year lease.
+                  <select required name="asset">
+                    <option value="">Select leased device</option>
+                    {matches.map((x) => (
+                      <option key={keyOf(x)} value={keyOf(x)}>
+                        {keyOf(x)} · {x.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                Message visible to all parties
+                <input
+                  name="note"
+                  maxLength={600}
+                  placeholder="Required for corrections or rejection"
+                />
+              </label>
+              <div className="row">
+                {(review || offer) && (
+                  <>
+                    <button disabled={busy} formNoValidate value="return">
+                      Request changes
+                    </button>
+                    <button disabled={busy} formNoValidate value="reject">
+                      Reject
+                    </button>
+                  </>
+                )}
+                {accept && (
+                  <button disabled={busy} value="decline">
+                    Decline offer
+                  </button>
+                )}
+                <button
+                  className="primary"
+                  disabled={busy}
+                  value={
+                    start
+                      ? "review"
+                      : review
+                        ? "forward"
+                        : offer
+                          ? "offer"
+                          : accept
+                            ? "accept"
+                            : "activate"
+                  }
+                >
+                  {start
+                    ? "Begin company review"
+                    : review
+                      ? "Send to NBFC"
+                      : offer
+                        ? "Send offer"
+                        : accept
+                          ? "Accept offer"
+                          : "Link active lease"}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

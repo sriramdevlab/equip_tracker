@@ -1,0 +1,194 @@
+"""One quoted machine per application. Store private files separately from list responses."""
+import base64
+import time
+import uuid
+from datetime import date
+from typing import Optional, Literal
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from . import identity, store, portfolio
+
+router = APIRouter(prefix="/api/applications")
+ORG = identity.ORG
+Slug = identity.Slug
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+
+
+class Company(Input):
+    legal_name: str = Field(min_length=2, max_length=150)
+    entity: str = Field(min_length=2, max_length=80)
+    gstin: str = Field(default="", pattern=r"^([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9])?$")
+    registration: str = Field(default="", pattern=r"^([A-Z0-9-]{3,30})?$")
+    incorporated: date
+    address: str = Field(min_length=5, max_length=400)
+    signatory: str = Field(min_length=2, max_length=100)
+    phone: str = Field(pattern=r"^\+?[0-9]{10,15}$")
+    email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=254)
+
+
+class Request(Input):
+    company: Company
+    equipment: str = Field(min_length=2, max_length=120)
+    model: str = Field(min_length=1, max_length=120)
+    supplier: str = Field(min_length=2, max_length=150)
+    quote_number: str = Field(min_length=1, max_length=80)
+    quote_date: date
+    price: float = Field(gt=0, le=1e12)
+    site: str = Field(min_length=3, max_length=300)
+    consent: Literal[True]
+
+
+class Submission(Input):
+    customer: Slug
+    request: Request
+    quote: str = Field(default="", max_length=2800000)
+    supporting: str = Field(default="", max_length=2800000)
+    revision: str = ""
+
+
+class Terms(Input):
+    monthly: float = Field(gt=0, le=1e12)
+    deposit: float = Field(ge=0, le=1e12)
+    refund: float = Field(gt=0, le=1e12)
+    conditions: str = Field(min_length=10, max_length=1500)
+
+
+class Decision(Input):
+    revision: Slug
+    action: Slug
+    note: str = Field(default="", max_length=600)
+    financier: Optional[Slug] = None
+    terms: Optional[Terms] = None
+    factory: Optional[Slug] = None
+    machine: Optional[Slug] = None
+
+
+def authorized(a, item):
+    _, uid, role = a
+    return role == "admin" or (role in ("customer", "financier") and item.get(role) == uid)
+
+
+def load(a, key):
+    item = identity.latest(a[0], "application", key)
+    if not item or not authorized(a, item):
+        raise HTTPException(404, "Application unavailable")
+    return item
+
+
+def save(a, item, stage, note=""):
+    item["stage"] = stage
+    item["revision"] = str(time.time_ns())
+    item["history"].append(dict(stage=stage, role=a[2], actor=a[1], at=int(time.time()), note=note))
+    store.put(a[0], ORG, item["id"], "application", item, item["revision"])
+    return item
+
+
+def latest_items(t):
+    seen = set()
+    for row in store.records(t, "application", ORG):
+        if row["machine"] not in seen:
+            seen.add(row["machine"])
+            yield row["body"]
+
+
+@router.get("")
+def listing(a=Depends(identity.identity)):
+    if a[2] == "developer":
+        raise HTTPException(403)
+    return [item for item in latest_items(a[0]) if authorized(a, item)]
+
+
+def submit(data, a, item):
+    t, uid, role = a
+    if role not in ("admin", "customer") or (role == "customer" and uid != data.customer):
+        raise HTTPException(403)
+    if (identity.latest(t, "organisation", data.customer) or {}).get("role") != "customer":
+        raise HTTPException(422, "Choose a customer account")
+    if item["customer"] != data.customer or item.get("revision", "") != data.revision or item.get("stage") not in (None, "Changes requested"):
+        raise HTTPException(409, "This application can no longer be edited")
+    if max(data.request.company.incorporated, data.request.quote_date) > date.today():
+        raise HTTPException(422, "Dates cannot be in the future")
+    if not data.quote and "quote" not in item["files"]:
+        raise HTTPException(422, "Attach the supplier quotation")
+    pending = {}
+    for kind in ("quote", "supporting"):
+        value = getattr(data, kind)
+        if value:
+            try:
+                raw = base64.b64decode(value, validate=True)
+            except ValueError:
+                raise HTTPException(422, "Invalid file encoding")
+            if len(raw) > 2097152 or not raw.startswith(b"%PDF-") or b"%%EOF" not in raw[-1024:]:
+                raise HTTPException(422, "Attach PDF files up to 2 MB each")
+            pending[kind] = value
+    for kind, value in pending.items():
+        ref = uuid.uuid4().hex
+        store.put(t, ORG, ref, "application_file", {"content": value}, "pdf")
+        item["files"][kind] = ref
+    item.update(request=data.request.model_dump(mode="json"), verification={"kyc":"Pending", "mca":"Pending"})
+    return save(a, item, "Submitted")
+
+
+@router.post("")
+def create(data: Submission, a=Depends(identity.identity)):
+    return submit(data, a, dict(id=uuid.uuid4().hex, customer=data.customer, history=[], files={}))
+
+
+@router.post("/{key}/resubmit")
+def resubmit(key: Slug, data: Submission, a=Depends(identity.identity)):
+    with identity.lock:
+        return submit(data, a, load(a, key))
+
+
+@router.get("/{key}/files/{kind}")
+def document(key: Slug, kind: Literal["quote","supporting"], a=Depends(identity.identity)):
+    ref = load(a, key)["files"].get(kind)
+    if not ref:
+        raise HTTPException(404)
+    return identity.latest(a[0], "application_file", ref)
+
+
+@router.post("/{key}/decision")
+def decide(key: Slug, data: Decision, a=Depends(identity.identity)):
+    t, uid, role = a
+    with identity.lock:
+        item = load(a, key)
+        if data.revision != item["revision"]:
+            raise HTTPException(409, "Application changed. Refresh before continuing.")
+        stage = item["stage"]
+        action = data.action
+        if role == "admin" and stage == "Submitted" and action == "review":
+            return save(a, item, "Company review", data.note)
+        if role == "admin" and stage == "Company review" and action == "forward":
+            partner = identity.latest(t, "organisation", data.financier) if data.financier else None
+            if not partner or partner["role"] != "financier" or not identity.enabled(t, data.financier, "financier"):
+                raise HTTPException(422, "Choose an active NBFC")
+            item.update(financier=data.financier, partner=partner["name"], verification={
+                "kyc":"Manually reviewed", "mca":"Manually reviewed" if item["request"]["company"]["registration"] else "No ID supplied"})
+            return save(a, item, "NBFC review", data.note)
+        if (role, stage) in (("admin","Company review"), ("financier","NBFC review")) and action in ("return", "reject"):
+            if not data.note:
+                raise HTTPException(422, "Explain the decision to the customer")
+            if action == "return":
+                item.pop("financier", None)
+                item.pop("partner", None)
+            return save(a, item, "Changes requested" if action == "return" else "Declined", data.note)
+        if role == "financier" and stage == "NBFC review" and action == "offer" and data.terms:
+            item["terms"] = data.terms.model_dump()
+            return save(a, item, "Offer ready", data.note)
+        if role == "customer" and stage == "Offer ready" and action in ("accept","decline"):
+            return save(a, item, "Offer accepted" if action == "accept" else "Declined", data.note)
+        if role == "admin" and stage == "Offer accepted" and action == "activate" and data.factory and data.machine:
+            lease = portfolio.current(t, data.factory, data.machine, "lease")
+            if (lease.get("outcome") != "leased" or lease.get("years") != 5 or
+                    any(item[k] != lease.get(k) for k in ("customer","financier"))):
+                raise HTTPException(409, "Assign a five-year lease to this customer and NBFC first")
+            link = dict(factory=data.factory, machine=data.machine, start=lease["start"], due=lease["due"])
+            if any(other.get("lease") == link for other in latest_items(t)):
+                raise HTTPException(409, "Lease already linked")
+            item["lease"] = link
+            return save(a, item, "Lease activated", data.note)
+        raise HTTPException(403, "Action unavailable at this stage")

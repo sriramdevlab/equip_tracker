@@ -1,3 +1,4 @@
+import Applications from "./Applications";
 import { useState, useEffect, useMemo } from "react";
 import {
   Activity,
@@ -48,6 +49,7 @@ const pages = [
   "Monthly summary",
   "Users",
   "Equipment",
+  "Lease requests",
 ];
 const icons = [
   LayoutDashboard,
@@ -65,6 +67,7 @@ const icons = [
   CalendarDays,
   Users,
   Settings,
+  FileChartColumn,
 ];
 export default function Portal({
   token,
@@ -247,6 +250,7 @@ export default function Portal({
           </button>
         </div>
         {menuItem(0)}
+        {data && !developer && menuItem(15)}
         {menuItem(10)}
         <button aria-expanded={reports} onClick={() => expandReports(!reports)}>
           <FileChartColumn size={17} />
@@ -382,6 +386,7 @@ export default function Portal({
                   </button>
                 )}
               </div>
+              {page === 15 && !developer && <Applications data={data} api={api} />}
               {notice && (
                 <button className="mb-3" onClick={() => show("")}>
                   {notice} ✓

@@ -379,3 +379,14 @@ aside {
     width: 100%;
   }
 }
+.applications {overflow-wrap:anywhere}
+.applications .card {display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.applications label {display:block;min-width:0}
+.applications summary {cursor:pointer;color:#08746b;margin-bottom:12px}
+.applications .applicationRow {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:left;gap:12px;padding:16px 4px;border-bottom:1px solid #e1ebee}
+.applicationRow b {color:#07675e;background:#e7f6f2;padding:6px 12px;border-radius:16px}
+.leaseTimeline {padding-left:12px}
+.leaseTimeline li {position:relative;border-left:2px solid #c7e6dd;padding:0 0 14px 20px}
+.leaseTimeline li:before {content:"";position:absolute;left:-6px;top:5px;width:10px;height:10px;background:#138676;border-radius:50%}
+.leaseTimeline li:last-child {padding-bottom:0;color:#08746b}
+.leaseTimeline small {display:block}

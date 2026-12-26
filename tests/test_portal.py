@@ -169,3 +169,52 @@ def test_register_archive_and_user_list(api):
     assert api.post("/api/archive/f/m",headers=headers,json={"archived":False,"revision":revision}).is_success
     restored=api.get("/api/portfolio",headers=headers).json()["assets"][0]
     assert restored["serial"]=="SN123" and restored["model"]=="M1" and restored["make"]=="TestCo"
+
+
+def test_lease_requests(api):
+    import base64
+    password="test-only-password"
+    api.post("/api/setup",json=dict(email="admin@test.in",password=password))
+    admin=sign(api,"admin@test.in")
+    def account(name,role):
+        email=name+"@test.in"
+        result=api.post("/api/organisations",headers=admin,json=dict(name=name,role=role,email=email,password=password))
+        return result.json()["uid"],sign(api,email)
+    c,customer=account("factory","customer")
+    f,finance=account("lender","financier")
+    _,other=account("stranger","customer")
+    _,bank=account("other","financier")
+    root="/api/applications"
+    company=dict(legal_name="Factory Ltd",entity="Limited",incorporated="2020-01-01",address="Chennai",
+        signatory="Director",phone="9876543210",email="director@test.in",gstin="33ABCDE1234F1Z5",registration="U12345TN2020PLC123456")
+    request=dict(company=company,equipment="CNC",model="ABC",supplier="Machine Co",quote_number="Q-1",
+        quote_date="2025-01-01",price=250000,site="Chennai",consent=True)
+    data=dict(customer=c,request=request,quote=base64.b64encode(b"%PDF-1.4\n%%EOF").decode())
+    assert api.post(root,headers=other,json=data).status_code==403
+    assert api.post(root,headers=customer,json=dict(data,quote="dGVzdA==")).status_code==422
+    item=api.post(root,headers=customer,json=data).json()
+    path=root+"/"+item["id"]
+    def act(user,action,expected=200,**kw):
+        nonlocal item
+        result=api.post(path+"/decision",headers=user,json=dict(action=action,revision=item["revision"],**kw))
+        assert result.status_code==expected,result.text
+        if expected==200:
+            item=result.json()
+    act(customer,"review",403)
+    act(admin,"review")
+    act(admin,"return",note="Update quote")
+    item=api.post(path+"/resubmit",headers=customer,json=dict(data,revision=item["revision"],quote="")).json()
+    act(admin,"review")
+    act(admin,"forward",financier=f)
+    for user in (other,bank):
+        assert api.get(root,headers=user).json()==[]
+        assert api.get(path+"/files/quote",headers=user).status_code==404
+    assert api.get(path+"/files/quote",headers=finance).json()["content"]==data["quote"]
+    act(finance,"offer",terms=dict(monthly=6500,deposit=50000,refund=40000,conditions="Return device in agreed condition"))
+    act(customer,"accept")
+    act(admin,"activate",409,factory="p",machine="m")
+    api.post("/api/devices",headers=admin,json=dict(factory="p",machine="m",device_id="d",profile="cnc"))
+    assert api.post("/api/assignments/p/m",headers=admin,json=dict(customer=c,financier=f,start="2024-02-29",outcome="leased")).is_success
+    act(admin,"activate",factory="p",machine="m")
+    assert item["lease"]["due"]=="2029-02-28"
+    assert api.get(root,headers=customer).json()[0]["stage"]=="Lease activated"
