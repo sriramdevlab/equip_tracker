@@ -1,8 +1,11 @@
 """Read-only integration check with the running demo and local Ollama."""
-import time
+import time, getpass
 import httpx
 
 with httpx.Client(base_url="http://127.0.0.1:5173/api/", timeout=260) as client:
+    login = client.post("login", json={"email":input("Local Axon admin email: "),
+                                      "password":getpass.getpass("Password: ")})
+    client.headers["Authorization"]="Bearer "+login.raise_for_status().json()["token"]
     for _ in range(90):
         status = client.get("ollama").raise_for_status().json()
         if status["state"] == "ready":
@@ -18,3 +21,4 @@ with httpx.Client(base_url="http://127.0.0.1:5173/api/", timeout=260) as client:
         result = client.post(path+route, json=body).raise_for_status().json()
         print(route, result, flush=True)
         assert result.get("source") == "Ollama" or result.get("answer","").startswith("Ollama · ")
+    client.post("logout")

@@ -1,0 +1,122 @@
+"""Equipment configuration, assignment ledger and role-specific portfolio views."""
+from datetime import date
+from typing import Literal, Optional, Dict
+import time
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, ConfigDict
+from . import store
+from .identity import Slug, identity, admin, profiles, lock, latest
+
+router = APIRouter(prefix="/api")
+
+
+class Asset(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    label: str = Field(default="", max_length=100)
+    serial: str = Field(default="", max_length=100)
+    rated: Optional[float] = Field(default=None, gt=0)
+    initial: float = Field(default=0, ge=0)
+    sensors: Optional[Dict[Slug,Optional[float]]] = Field(default=None,max_length=64)
+
+
+class Lease(BaseModel):
+    customer: Optional[Slug] = None
+    financier: Optional[Slug] = None
+    start: Optional[date] = None
+    daily: Optional[float] = Field(default=None,ge=0,le=24)
+    years: int = Field(default=5,ge=1,le=30)
+    outcome: Literal["available","leased","bought_back","marketplace","sold"] = "available"
+    revision: str = ""
+
+
+def current(t,f,m,kind):
+    rows=store.read(t,kind,f,m,1)
+    return rows[0]["body"] if rows else {}
+
+
+def record(t,f,m,kind,body,actor):
+    if not store.read(t,"device",f,m,1):
+        raise HTTPException(404)
+    revision=str(time.time_ns())
+    store.put(t,f,m,kind,dict(body,actor=actor,revision=revision),revision)
+    return {"ok":True}
+
+
+@router.post("/assets/{f}/{m}")
+def configure(f:Slug,m:Slug,data:Asset,a=Depends(admin)):
+    return record(a[0],f,m,"asset",data.model_dump(),a[1])
+
+
+def anniversary(start,years):
+    try:
+        return start.replace(year=start.year+years)
+    except ValueError:
+        return start.replace(year=start.year+years,day=28)
+
+
+@router.post("/assignments/{f}/{m}")
+def assign(f:Slug,m:Slug,data:Lease,a=Depends(admin)):
+    t,uid,_=a
+    with lock:
+        old=current(t,f,m,"lease")
+        if old.get("revision","")!=data.revision:
+            raise HTTPException(409,"Assignment changed. Refresh to review.")
+        for role in ("customer","financier"):
+            user=getattr(data,role)
+            if user and (latest(t,"organisation",user) or {}).get("role")!=role:
+                raise HTTPException(422,"Invalid "+role)
+        if data.customer:
+            if not data.start or data.start>date.today() or data.outcome!="leased":
+                raise HTTPException(422,"A current lease needs a customer and a start date on or before today")
+        elif data.outcome=="leased":
+            raise HTTPException(422,"Choose a customer first")
+        if data.outcome in ("bought_back","sold") and data.financier:
+            raise HTTPException(422,"Release financing access before closing the asset")
+        if data.outcome in ("marketplace","bought_back") and old.get("outcome") not in ("leased",data.outcome):
+            raise HTTPException(422,"Record an active lease before its buyback decision")
+        if data.outcome=="sold" and old.get("outcome") not in ("marketplace","sold"):
+            raise HTTPException(422,"Move the asset to marketplace review first")
+        body=data.model_dump(mode="json")
+        if data.customer:
+            body["due"]=anniversary(data.start,data.years).isoformat()
+        else:
+            body.update(start=None,due=None,daily=None)
+        return record(t,f,m,"lease",body,uid)
+
+
+def life(asset,run,lease):
+    total=asset.get("initial",0)+run/3600
+    rated=asset.get("rated")
+    left=max(0,rated-total) if rated else None
+    days=(date.fromisoformat(lease["due"])-date.today()).days if lease.get("due") else -1
+    daily=lease.get("daily")
+    forecast=None
+    if days>=0 and daily is not None and left is not None:
+        forecast=round(max(0,left-days*daily),2)
+    return dict(at_buyback=forecast,daily=daily,hours=round(total,2),remaining=round(left,2) if rated else None,
+                percent=round(100*left/rated,2) if rated else None)
+
+
+def portfolio(t,uid,role,overview):
+    staff=role=="admin"
+    assets=[]
+    for d in store.read(t,"device"):
+        f,m=d["factory"],d["machine"]
+        lease=current(t,f,m,"lease")
+        if not staff and lease.get(role)!=uid:
+            continue
+        asset=current(t,f,m,"asset")
+        info=overview(t,d["body"],lease.get("start"))
+        item=dict(factory=f,machine=m,profile=d["body"]["profile"],label=asset.get("label") or m,
+            serial=asset.get("serial"),state=info["state"],health=info["health"],
+            lease_hours=round(info["lease_seconds"]/3600,2) if lease.get("start") else None,
+            start=lease.get("start"),due=lease.get("due"),outcome=lease.get("outcome","available"),
+            last_seen=info["history"][-1]["timestamp"] if info["history"] else None,
+            **life(asset,info["run"],lease))
+        if staff:
+            item.update(config=asset,lease=lease,metrics=info["metrics"],limits=info["limits"],
+                missing=info["missing"],history=store.read(t,"lease",f,m,100),
+                reviews=store.read(t,"assessment",f,m,12))
+        assets.append(item)
+    return dict(role=role,organisation=latest(t,"organisation",uid),assets=assets,
+                organisations=list(profiles(t).values()) if staff else [])

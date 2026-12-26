@@ -92,10 +92,12 @@ export default function Monitoring({
   token,
   tenant,
   logout,
+  back,
 }: {
   token: string;
   tenant: string;
   logout?: () => void;
+  back?: () => void;
 }) {
   const [fleet, setFleet] = useState<Fleet>({
     machines: [],
@@ -173,10 +175,12 @@ export default function Monitoring({
   current.current = m;
   const alerts = machines.flatMap((x) => x.alerts.map((a) => ({ x, a })));
   const online = machines.filter((x) => x.state !== "offline");
-  const average = (key: "health" | "utilization") =>
-    online.length
-      ? Math.round(online.reduce((n, x) => n + x[key], 0) / online.length) + "%"
+  const average = (key: "health" | "utilization") => {
+    const valid = online.filter((x) => x[key] != null);
+    return valid.length
+      ? Math.round(valid.reduce((n, x) => n + x[key], 0) / valid.length) + "%"
       : "—";
+  };
   const keys = m
     ? Array.from(new Set([...Object.keys(m.metrics), ...Object.keys(m.limits)]))
     : [];
@@ -241,65 +245,73 @@ export default function Monitoring({
       ))}
     </section>
   );
-  const chart = m && (
-    <section className="card min-w-0">
-      <div className="row">
-        <h2>Sensor trends</h2>
-        {page === 0 && select}
-      </div>
-      <div className="row my-4">
-        <strong className="text-2xl">{m.metrics[k] ?? "—"}</strong>
-        <select value={k} onChange={(e) => choose(e.target.value)}>
-          {keys.map((x) => (
-            <option key={x} value={x}>
-              {label(x)}
-            </option>
-          ))}
-        </select>
-      </div>
-      <ResponsiveContainer width="100%" height={208}>
-        <AreaChart
-          data={m.history.map((s) => ({
-            time: clock(s.timestamp),
-            value: s.metrics[k],
-          }))}
-          margin={{ top: 8, right: 12 }}
-        >
-          <defs>
-            <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#12b89a" stopOpacity=".35" />
-              <stop offset="100%" stopColor="#12b89a" stopOpacity=".01" />
-            </linearGradient>
-          </defs>
-          <CartesianGrid vertical={false} strokeDasharray="4 4" />
-          <XAxis dataKey="time" minTickGap={35} />
-          <YAxis width={36} domain={["auto", "auto"]} />
-          <Tooltip />
-          <ReferenceLine
-            y={m.limits[k]}
-            ifOverflow="extendDomain"
-            stroke="#f59e0b"
-            strokeDasharray="5 4"
-          />
-          <Area
-            dataKey="value"
-            name={label(k || "")}
-            stroke="#059c86"
-            strokeWidth={2.2}
-            fill="url(#fill)"
-            isAnimationActive={false}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
-      <small>Latest 120 samples · dashed line indicates alert limit</small>
-    </section>
-  );
+  const chart =
+    m &&
+    (!keys.length ? (
+      <section className="card">
+        <h2>Runtime monitoring</h2>
+        <p>No sensor readings configured for this machine.</p>
+      </section>
+    ) : (
+      <section className="card min-w-0">
+        <div className="row">
+          <h2>Sensor trends</h2>
+          {page === 0 && select}
+        </div>
+        <div className="row my-4">
+          <strong className="text-2xl">{m.metrics[k] ?? "—"}</strong>
+          <select value={k} onChange={(e) => choose(e.target.value)}>
+            {keys.map((x) => (
+              <option key={x} value={x}>
+                {label(x)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <ResponsiveContainer width="100%" height={208}>
+          <AreaChart
+            data={m.history.map((s) => ({
+              time: clock(s.timestamp),
+              value: s.metrics[k],
+            }))}
+            margin={{ top: 8, right: 12 }}
+          >
+            <defs>
+              <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#12b89a" stopOpacity=".35" />
+                <stop offset="100%" stopColor="#12b89a" stopOpacity=".01" />
+              </linearGradient>
+            </defs>
+            <CartesianGrid vertical={false} strokeDasharray="4 4" />
+            <XAxis dataKey="time" minTickGap={35} />
+            <YAxis width={36} domain={["auto", "auto"]} />
+            <Tooltip />
+            <ReferenceLine
+              y={m.limits[k]}
+              ifOverflow="extendDomain"
+              stroke="#f59e0b"
+              strokeDasharray="5 4"
+            />
+            <Area
+              dataKey="value"
+              name={label(k || "")}
+              stroke="#059c86"
+              strokeWidth={2.2}
+              fill="url(#fill)"
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+        <small>Latest 120 samples · dashed line indicates alert limit</small>
+      </section>
+    ));
   return (
     <div className="shell">
       <aside className={open ? "show" : ""}>
         <div className="brand">
           <Activity /> Axon
         </div>
+        {back && <button onClick={back}>← Portfolio</button>}
         <small>WORKSPACE</small>
         {pages.map((p, i) => {
           const Icon = icons[i];
@@ -564,7 +576,7 @@ export default function Monitoring({
                         name: "",
                         rated: 10000,
                         used: 0,
-                        metric: k,
+                        metric: k || "runtime",
                         threshold: m.limits[k] || 1,
                         duration: 60,
                         factor: 1.5,
@@ -679,6 +691,9 @@ export default function Monitoring({
                     value={draft.metric}
                     onChange={(e) => edit({ ...draft, metric: e.target.value })}
                   >
+                    {!keys.length && (
+                      <option value="runtime">Runtime only</option>
+                    )}
                     {keys.map((x) => (
                       <option key={x}>{x}</option>
                     ))}

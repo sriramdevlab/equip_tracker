@@ -5,7 +5,10 @@ import httpx
 from fastapi import FastAPI,Depends,Header,HTTPException
 from pydantic import BaseModel,Field,ConfigDict
 from ingestion.mqtt import client,connect
-from . import store, ollama
+import threading
+from datetime import datetime,timezone
+from . import store, ollama, identity, portfolio, reviews
+from .identity import admin as access
 from .analytics import analyse
 
 profiles=json.load(open("profiles/machines.json"))
@@ -25,7 +28,7 @@ class Sample(BaseModel):
     device_id:Slug
     timestamp:int
     state:Literal["running","idle","stopped","fault"]
-    metrics:Dict[Slug,float]=Field(min_length=1,max_length=64)
+    metrics:Dict[Slug,float]=Field(default_factory=dict,max_length=64)
 
 class Rule(BaseModel):
     model_config=ConfigDict(allow_inf_nan=False)
@@ -64,32 +67,36 @@ async def lifespan(app):
     broker.on_connect=lambda c,*args:c.subscribe("industrial/v1/+/+/+/telemetry",1)
     broker.on_message=receive
     connect(broker)
+    stop=threading.Event()
+    threading.Thread(target=reviews.schedule,args=(stop,overview),daemon=True).start()
     yield
+    stop.set()
     broker.disconnect()
     broker.loop_stop()
 
 app=FastAPI(lifespan=lifespan)
 
-def access(x_tenant:Slug=Header(default="demo"),authorization:str=Header(default="")):
-    if not store.url:
-        if x_tenant!="demo": raise HTTPException(403)
-        return "demo","local"
-    headers={"apikey":os.environ["SUPABASE_ANON_KEY"],"Authorization":authorization}
-    user=httpx.get(store.url+"/auth/v1/user",headers=headers)
-    if not user.is_success: raise HTTPException(401)
-    uid=user.json()["id"]
-    if not store.api.get("memberships",params={"tenant":"eq."+x_tenant,"user_id":"eq."+uid}).raise_for_status().json():
-        raise HTTPException(403)
-    return x_tenant,uid
+app.include_router(identity.router)
+app.include_router(portfolio.router)
+
+@app.get("/api/portfolio")
+def dashboard(a=Depends(identity.identity)):
+    return portfolio.portfolio(*a,overview)
+
+@app.post("/api/reviews/{f}/{m}")
+def review(f:Slug,m:Slug,a=Depends(access)):
+    device=store.read(a[0],"device",f,m,1)
+    if not device: raise HTTPException(404)
+    return reviews.assess(a[0],device[0]["body"],overview)
 
 @app.post("/api/devices")
 def register(d:Device,a=Depends(access)):
-    if d.profile not in profiles: raise HTTPException(422,"Unknown profile")
+    if d.factory==identity.ORG: raise HTTPException(422,"Reserved factory")
     if store.read(a[0],"device",d.factory,d.machine): raise HTTPException(409,"Machine already registered")
     store.put(a[0],d.factory,d.machine,"device",d.model_dump(),"registration")
     return d
 
-def overview(t,d):
+def overview(t,d,start=None):
     f,m,p=d["factory"],d["machine"],d["profile"]
     def events(k): return store.read(t,k,f,m)
     samples=[]
@@ -98,9 +105,17 @@ def overview(t,d):
         samples.extend(r["body"] for r in page)
         if len(page)<720: break
     samples.reverse()
-    limits={k:v[1] for k,v in profiles[p].items()}
+    limits={k:v[1] for k,v in profiles.get(p,{}).items()}
     config=events("limits")
-    if config: limits.update(config[0]["body"]["values"])
+    asset=portfolio.current(t,f,m,"asset")
+    sensors=asset.get("sensors")
+    if sensors is not None:
+        limits={k:v for k,v in sensors.items() if v is not None}
+    if config and (sensors is None or config[0]["id"]>asset["revision"]):
+        limits.update({k:v for k,v in config[0]["body"]["values"].items() if sensors is None or k in sensors})
+    if sensors is not None:
+        for sample in samples:
+            sample["metrics"]={k:v for k,v in sample["metrics"].items() if k in sensors}
     metric="vibration_mm_s" if "vibration_mm_s" in limits else "temperature_c"
     rules={}
     for e in events("rule"):
@@ -109,11 +124,18 @@ def overview(t,d):
     if p=="cnc" and not store.url and d["device_id"].startswith("sim-"):
         for name,used in [("Spindle bearing",16500 if m=="cnc-003" else 7200),("Coolant pump",4000)]:
             rules.setdefault(name,dict(name=name,rated=20000,used=used,threshold=5,metric=metric,duration=60,factor=1.5,warn=20))
-    return dict(**d,limits=limits,history=samples[-120:],log=events("service"),**analyse(samples,list(rules.values()),limits))
+    result=analyse(samples,list(rules.values()),limits)
+    missing=sorted(set(sensors or {})-set(result["metrics"]))
+    if missing or result["state"]=="offline":
+        result["health"]=None
+    start_ts=datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() if start else None
+    seconds=sum(max(0,b["timestamp"]-max(a["timestamp"],start_ts)) for a,b in zip(samples,samples[1:])
+        if a["state"]=="running" and b["timestamp"]-a["timestamp"]<=20) if start else 0
+    return dict(**d,limits=limits,missing=missing,lease_seconds=seconds,history=samples[-120:],log=events("service"),**result)
 
 @app.get("/api/fleet")
 def fleet(a=Depends(access)):
-    return dict(connected=broker.is_connected(),profiles=list(profiles),cloud=bool(store.url),
+    return dict(connected=broker.is_connected(),profiles=sorted(set(profiles)|{d["body"]["profile"] for d in store.read(a[0],"device")}),cloud=bool(store.url),
         machines=[overview(a[0],d["body"]) for d in store.read(a[0],"device")])
 
 class Change(BaseModel):

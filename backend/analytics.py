@@ -16,7 +16,7 @@ def analyse(samples,rules,limits):
         run+=dt
         for i,r in enumerate(rules):
             if a["timestamp"]<r.get("since",0): continue
-            high=a["metrics"].get(r["metric"],0)>r["threshold"]
+            high=r["metric"] in a["metrics"] and a["metrics"][r["metric"]]>r["threshold"]
             prev=timers[i]
             timers[i]=prev+dt if high else 0
             extra=max(0,timers[i]-max(prev,r["duration"]))

@@ -1,0 +1,126 @@
+.login {
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 10% 80%, #174650, #101c2b 68%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9vw;
+  padding: 36px;
+}
+.login .intro {
+  max-width: 440px;
+  color: white;
+}
+.intro h1 {
+  font-size: clamp(30px, 4vw, 54px);
+  line-height: 1.09;
+}
+.intro p {
+  font-size: 18px;
+  color: #b6ccd6;
+  margin-top: 24px;
+}
+.login form {
+  width: min(100%, 400px);
+  padding: 32px;
+}
+.login form h1 {
+  margin-top: 18px;
+}
+.login form p,
+.portal article p {
+  color: #64758b;
+  margin: 14px 0;
+}
+.portal .primary,
+.login .primary {
+  padding: 10px 16px;
+  border-radius: 8px;
+}
+.login .primary {
+  width: 100%;
+  justify-content: center;
+  margin-top: 12px;
+}
+.portal h2 {
+  margin-bottom: 12px;
+}
+.portal .columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+.portal .search {
+  max-width: 240px;
+}
+.portal .org,
+.portal .entry {
+  border-top: 1px solid #e8edf3;
+  padding: 16px 0;
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+.portal .entry strong {
+  text-transform: capitalize;
+}
+.portal summary {
+  cursor: pointer;
+  color: #097969;
+}
+.portal .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 20px 0;
+}
+.portal .tabs button {
+  padding-bottom: 8px;
+  color: #607083;
+}
+.portal .tabs .chosen {
+  color: #087c71;
+  border-bottom: 2px solid;
+}
+.portal .avatar {
+  border-radius: 50%;
+  background: #d5f3ec;
+  color: #067160;
+  font-weight: 700;
+  padding: 7px 12px;
+}
+.portal .sensorLine {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 12px;
+}
+.portal .due,
+.portal [role="alert"],
+.login [role="alert"] {
+  color: #b45309;
+}
+.portal .stats h1 {
+  font-size: clamp(20px, 2vw, 30px);
+  overflow-wrap: anywhere;
+}
+aside {
+  overflow-y: auto;
+}
+@media (max-width: 850px) {
+  .login {
+    flex-direction: column;
+    gap: 15px;
+    padding: 20px;
+  }
+  .login .intro p,
+  .intro h1 {
+    display: none;
+  }
+  .intro .brand {
+    margin: 16px;
+  }
+  .portal .columns {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,4 +1,6 @@
-# Axon monitoring MVP
+# Axon equipment portal
+
+Start with the [portal guide](docs/PORTAL.md) for account setup, assignments, buyback and scheduled reviews.
 
 React, TypeScript, Vite, Tailwind, a shadcn-style Radix button and Recharts. FastAPI hosts a Paho MQTT subscriber in the same process. Devices only speak MQTT. The authenticated portal uses HTTP for management and reads fleet snapshots every five seconds. SQLite and the loopback broker provide a standalone development mode.
 
@@ -13,7 +15,7 @@ npm ci --prefix frontend
 bash run.sh
 ```
 
-Open http://localhost:5173 and http://127.0.0.1:8000/docs. Ctrl+C stops the processes. No credentials or hardware required. The first run seeds six registered CNC devices and streams ten minutes of synthetic history over MQTT followed by live readings. CNC-003 simulates elevated vibration. SQLite persists in monitor.db. Set DB_PATH to another file for a fresh demo.
+Open http://localhost:5173 and http://127.0.0.1:8000/docs. Ctrl+C stops the processes. Create the first local Axon administrator on the welcome screen. Select Monitoring for the sensor dashboard. The first run seeds six registered CNC devices and streams ten minutes of synthetic history over MQTT followed by live readings. CNC-003 simulates elevated vibration. SQLite persists in monitor.db. Set DB_PATH to another file for a fresh demo.
 
 Click a machine to view trends and edit upper sensor limits. Under Maintenance, edit a component or add one. Give each component a unique name. The name is the lookup key, so changing it creates a separate component. Reset for replacement sets the initial wear to zero and starts a new calculation at the reset time when saved. Record the replacement details separately in the service log.
 
@@ -42,13 +44,13 @@ Install the ESP32 Arduino core and PubSubClient. Open firmware/cnc/cnc.ino, copy
 
 ## Supabase and portal integration
 
-Apply database/migrations/001_monitoring.sql once in a new Supabase project. Create a user in Auth and assign tenant membership in SQL using their actual UUID.
+Apply database/migrations/001_monitoring.sql and then 002_portal.sql in a new Supabase project. For an existing project apply only pending migrations. Create a user in Auth and assign tenant membership in SQL using their actual UUID.
 
 ```sql
-insert into public.memberships(tenant,user_id) values ('demo','YOUR-AUTH-USER-UUID');
+insert into public.memberships(tenant,user_id,role) values ('demo','YOUR-AUTH-USER-UUID','admin');
 ```
 
-Set all three SUPABASE variables in the root .env. Put only the public URL, anon key and tenant in frontend/.env using frontend/.env.example. Restart. Supabase mode has no automatic device seeds. Register machines in Devices. Factories are identifiers on registrations. All members are operators in this MVP. RLS restricts direct reads, writes use FastAPI with server-side membership checks and the service key. Keep the service key exclusively on the server. Local SQLite mode has no authentication and must stay on loopback.
+Set all three SUPABASE variables in the root .env. Put only the public URL, anon key and tenant in frontend/.env using frontend/.env.example. Restart. Supabase mode has no automatic device seeds. Register machines in Devices. Factories are identifiers on registrations. Direct monitoring reads are revoked. FastAPI checks roles and assignments before accessing data with the service key. Keep the service key exclusively on the server. Local SQLite login is for loopback development only.
 
 Mount frontend/src/Monitoring.tsx under your portal's Monitoring route with token and tenant props. Include its styles and adapt the standalone sidebar and global CSS to the portal shell. Proxy /api to FastAPI. For Cloudflare Pages build frontend/dist with npm run build --prefix frontend, copy infrastructure/worker.js into dist/_worker.js and set API_ORIGIN to the HTTPS origin of an authenticated Supabase-mode API. Run a single persistent FastAPI worker on a private server with broker access. Pages does not host the subscriber.
 
@@ -67,7 +69,7 @@ Optionally run Ollama locally with a tool-capable model, e.g. ollama pull llama3
 npm run build --prefix frontend
 ```
 
-Designed for small pilot fleets. The API replays raw telemetry on refresh and stores it indefinitely. Add persisted rollups, retention, queueing, scoped operator roles and load tests before production. The current UI covers device registration and factory filtering. Tenant provisioning uses SQL. No command/control, failure-trained RUL model or automated work orders are included.
+Designed for small pilot fleets. The API replays raw telemetry on refresh and stores it indefinitely. Add persisted rollups, retention, queueing, login rate limiting, password recovery and load tests before production. The current UI covers device registration and factory filtering. Tenant provisioning uses SQL. No command/control, failure-trained RUL model or automated work orders are included.
 
 For the bundled broker with a separate Linux publisher, see [Linux simulator setup](docs/LINUX_SIMULATOR.md).
 

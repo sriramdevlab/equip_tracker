@@ -23,6 +23,10 @@ def test_device(tmp_path,monkeypatch):
     with store.sqlite3.connect(store.db) as c:
         c.execute("create table monitoring(tenant,factory,machine,kind,id,ts,body,primary key(tenant,factory,machine,kind,id))")
     client=TestClient(app)
+    credentials=dict(email="admin@example.test",password="test-admin-login")
+    assert client.post("/api/setup",json=credentials).is_success
+    token=client.post("/api/login",json=credentials).json()["token"]
+    client.headers.update({"Authorization":"Bearer "+token})
     name,data=sample(1,int(time.time()))
     path=f"industrial/v1/demo/f/{name}/telemetry"
     assert client.get("/api/fleet",headers={"X-Tenant":"other"}).status_code==403
