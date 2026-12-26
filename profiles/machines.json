@@ -1,0 +1,7 @@
+{
+ "cnc":{"spindle_rpm":[2850,4500],"vibration_mm_s":[3,5],"temperature_c":[58,75],"current_a":[12,18]},
+ "forklift":{"speed_kmh":[8,18],"load_kg":[850,1500],"temperature_c":[50,75]},
+ "motor":{"rpm":[1450,1900],"vibration_mm_s":[2,5],"temperature_c":[52,80]},
+ "compressor":{"pressure_bar":[7,10],"temperature_c":[60,85],"current_a":[15,22]},
+ "generator":{"rpm":[1500,1700],"power_kw":[28,45],"temperature_c":[65,90]}
+}

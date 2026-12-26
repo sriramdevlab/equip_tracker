@@ -1,0 +1,7 @@
+fastapi>=0.115
+uvicorn
+paho-mqtt>=2
+scikit-learn
+httpx
+pytest
+pydantic>=2

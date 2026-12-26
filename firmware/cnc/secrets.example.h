@@ -1,0 +1,6 @@
+#define SSID_NAME "factory-wifi"
+#define WIFI_PASS "replace"
+#define MQTT_HOST "192.168.1.10"
+#define MQTT_USER "esp32-001"
+#define MQTT_PASS "replace"
+#define MQTT_TOPIC "industrial/v1/demo/plant-1/cnc-101/telemetry"

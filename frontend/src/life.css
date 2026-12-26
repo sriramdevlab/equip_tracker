@@ -1,0 +1,83 @@
+.lifePanel {
+  margin-top: 18px;
+  padding: 20px;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #101e2e, #102a3b);
+  color: #ebf8ff;
+}
+.lifePanel small,
+.lifePanel span {
+  color: #aec6da;
+  font-size: 12px;
+}
+.lifePanel button {
+  color: #88e6db;
+  font-size: 13px;
+}
+.lifeTabs,
+.lifeEvidence {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 15px 0;
+}
+.lifeTabs button {
+  border: 1px solid #37546a;
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: #dcf2fd;
+}
+.lifeTabs button[aria-pressed="true"] {
+  background: #184146;
+  border-color: #5bd8be;
+}
+.lifeEvidence {
+  justify-content: space-between;
+  border-block: 1px solid #335069;
+  padding: 12px 0;
+}
+.lifeEvidence b {
+  color: white;
+}
+.lifeGrid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  align-items: center;
+  gap: 24px;
+}
+.machineDrawing {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.lifeGauges {
+  display: flex;
+  justify-content: center;
+  margin: 12px auto;
+  max-width: 370px;
+}
+.lifeGauges svg {
+  width: 50%;
+}
+.lifeDigits {
+  font:
+    600 29px/1.5 ui-monospace,
+    monospace;
+  color: #67e3c7;
+}
+.lifeAgent {
+  margin-top: 20px;
+}
+.lifeAgent input {
+  margin: 12px 0;
+}
+.lifeAgent button:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 970px) {
+  .lifeGrid {
+    grid-template-columns: 1fr;
+  }
+  .lifePanel {
+    padding: 14px;
+  }
+}

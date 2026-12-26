@@ -1,0 +1,6 @@
+user ingestion
+topic read industrial/v1/+/+/+/telemetry
+user simulator
+topic write industrial/v1/demo/plant-1/+/telemetry
+user esp32-001
+topic write industrial/v1/demo/plant-1/cnc-101/telemetry
