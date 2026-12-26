@@ -161,7 +161,10 @@ export default function Monitoring({
   const modelBadge = <small className="my-2 font-medium">{modelStatus}</small>;
   async function refresh() {
     try {
-      setFleet(await api("fleet"));
+      const path = focus
+        ? `fleet?factory=${encodeURIComponent(focus.factory)}&machine=${encodeURIComponent(focus.machine)}`
+        : "fleet";
+      setFleet(await api(path));
       setLoaded(true);
       fail("");
     } catch (e) {
@@ -169,9 +172,17 @@ export default function Monitoring({
     }
   }
   useEffect(() => {
-    refresh();
-    const t = setInterval(refresh, 5000);
-    return () => clearInterval(t);
+    let active = true;
+    let timer: number;
+    async function poll() {
+      await refresh();
+      if (active) timer = window.setTimeout(poll, 5000);
+    }
+    poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [token, tenant]);
   const customers = data.organisations.filter((c) => c.role === "customer");
   const scoped = data.assets.filter((a) =>

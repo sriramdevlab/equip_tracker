@@ -5,6 +5,7 @@ export function client(token: string, expired: () => void): RequestApi {
     const response = await fetch("/api/" + path, {
       method: data ? "POST" : "GET",
       cache: "no-store",
+      signal: path === "portfolio" ? AbortSignal.timeout(30000) : undefined,
       headers: {
         "Content-Type": "application/json",
         "X-Tenant": tenant,

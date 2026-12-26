@@ -1,13 +1,22 @@
 import json, os, sqlite3, time, uuid
+from contextlib import closing, contextmanager, nullcontext
+from contextvars import ContextVar
 import httpx
 
 url=os.getenv("SUPABASE_URL")
 db=os.getenv("DB_PATH","monitor.db")
+@contextmanager
+def connection():
+    # The SQLite transaction context alone does not close the file handle.
+    with closing(sqlite3.connect(db, timeout=15)) as con, con:
+        yield con
+
 if url:
     key=os.environ["SUPABASE_SERVICE_KEY"]
     api=httpx.Client(base_url=url+"/rest/v1/",headers={"apikey":key,"Authorization":"Bearer "+key})
 else:
-    with sqlite3.connect(db) as con:
+    with connection() as con:
+        con.execute("pragma journal_mode=WAL").fetchone()
         con.executescript("""create table if not exists monitoring(
         tenant text,factory text,machine text,kind text,id text,ts integer,body text,
         primary key(tenant,factory,machine,kind,id));
@@ -20,8 +29,34 @@ def put(tenant,factory,machine,kind,body,id=None,ts=None):
         api.post("monitoring",json=row,headers={"Prefer":"resolution=ignore-duplicates"}).raise_for_status()
     else:
         row["body"]=json.dumps(body)
-        with sqlite3.connect(db) as con:
+        with connection() as con:
             con.execute("insert or ignore into monitoring values(?,?,?,?,?,?,?)",tuple(row.values()))
+
+_reader = ContextVar("reader", default=None)
+
+@contextmanager
+def read_session():
+    """Reuse one SQLite connection for the many lookups in a single request."""
+    if url:
+        yield
+        return
+    with connection() as con:
+        token = _reader.set(con)
+        try:
+            yield
+        finally:
+            _reader.reset(token)
+
+def reader():
+    return nullcontext(_reader.get()) if _reader.get() is not None else connection()
+
+def samples(tenant, factory, machine):
+    if url:
+        return [row["body"] for row in records(tenant,"telemetry",factory,machine)][::-1]
+    with reader() as con:
+        return [json.loads(row[0]) for row in con.execute(
+            """select body from monitoring where tenant=? and factory=? and machine=?
+               and kind='telemetry' order by ts,id""", (tenant,factory,machine))]
 
 def read(tenant,kind,factory=None,machine=None,limit=720,offset=0):
     where=dict(tenant=tenant,kind=kind)
@@ -30,7 +65,7 @@ def read(tenant,kind,factory=None,machine=None,limit=720,offset=0):
     if url:
         return api.get("monitoring",params={**{k:"eq."+v for k,v in where.items()},
             "order":"ts.desc,id.desc","limit":limit,"offset":offset}).raise_for_status().json()
-    with sqlite3.connect(db) as con:
+    with reader() as con:
         con.row_factory=sqlite3.Row
         return [dict(r,body=json.loads(r["body"])) for r in con.execute(
             "select * from monitoring where "+" and ".join(k+"=?" for k in where)+
@@ -74,7 +109,7 @@ def month_readings(tenant,factory,machine,start,end):
                 return
             offset+=len(rows)
     else:
-        with sqlite3.connect(db) as con:
+        with connection() as con:
             rows=con.execute("""select ts,json_extract(body,'$.state') from monitoring
                 where tenant=? and factory=? and machine=? and kind='telemetry'
                 and ts between ? and ? order by ts desc,id desc""",

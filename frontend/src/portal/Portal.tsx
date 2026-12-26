@@ -89,13 +89,23 @@ export default function Portal({
       set(await api("portfolio"));
       fail("");
     } catch (e) {
-      fail(String(e));
+      fail(e instanceof DOMException && e.name === "TimeoutError"
+        ? "Portfolio took longer than 30 seconds. Retrying automatically."
+        : String(e));
     }
   }
   useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 15000);
-    return () => clearInterval(timer);
+    let active = true;
+    let timer: number;
+    async function poll() {
+      await refresh();
+      if (active) timer = window.setTimeout(poll, 15000);
+    }
+    poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [api]);
   async function save(path: string, body: unknown) {
     try {

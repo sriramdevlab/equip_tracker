@@ -100,7 +100,8 @@ async def lifespan(app):
         for i in range(1,7):
             m=f"cnc-{i:03}"
             d=Device(factory="plant-1",machine=m,profile="cnc",device_id="sim-"+m)
-            store.put("demo",d.factory,m,"device",d.model_dump(),"registration")
+            if not store.read("demo","device",d.factory,m,1):
+                store.put("demo",d.factory,m,"device",d.model_dump(),"registration")
     broker.on_connect=subscribe
     broker.on_message=receive
     connect(broker)
@@ -119,7 +120,8 @@ app.include_router(reports.router)
 
 @app.get("/api/portfolio")
 def dashboard(a=Depends(identity.identity)):
-    return portfolio.portfolio(*a,overview)
+    with store.read_session():
+        return portfolio.portfolio(*a,overview)
 
 @app.post("/api/reviews/{f}/{m}")
 def review(f:Slug,m:Slug,a=Depends(access)):
@@ -137,12 +139,7 @@ def register(d:Device,a=Depends(access)):
 def overview(t,d,start=None):
     f,m,p=d["factory"],d["machine"],d["profile"]
     def events(k): return store.read(t,k,f,m)
-    samples=[]
-    while True:
-        page=store.read(t,"telemetry",f,m,720,len(samples))
-        samples.extend(r["body"] for r in page)
-        if len(page)<720: break
-    samples.reverse()
+    samples=store.samples(t,f,m)
     limits={k:v[1] for k,v in profiles.get(p,{}).items()}
     config=events("limits")
     asset=portfolio.current(t,f,m,"asset")
@@ -172,9 +169,17 @@ def overview(t,d,start=None):
     return dict(**d,limits=limits,missing=missing,lease_seconds=seconds,history=samples[-120:],log=events("service"),**result)
 
 @app.get("/api/fleet")
-def fleet(a=Depends(identity.staff)):
-    devices=list(store.devices(a[0]))
-    return dict(connected=broker.is_connected(),profiles=sorted(set(profiles)|{d["body"]["profile"] for d in devices}),cloud=bool(store.url),
+def fleet(a=Depends(identity.staff),factory:Slug=None,machine:Slug=None):
+    if bool(factory)!=bool(machine):
+        raise HTTPException(422,"Provide both factory and machine")
+    with store.read_session():
+        if factory:
+            devices=store.read(a[0],"device",factory,machine,1)
+            if not devices or store.archived(a[0],factory,machine):
+                raise HTTPException(404,"Machine unavailable")
+        else:
+            devices=list(store.devices(a[0]))
+        return dict(connected=broker.is_connected(),profiles=sorted(set(profiles)|{d["body"]["profile"] for d in devices}),cloud=bool(store.url),
         machines=[overview(a[0],d["body"]) for d in devices])
 
 class Change(BaseModel):

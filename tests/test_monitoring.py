@@ -51,6 +51,12 @@ def test_device(tmp_path,monkeypatch):
     assert client.post(route,json=dict(kind="rule",rule=rule)).is_success
     assert client.post(route,json=dict(kind="rule",rule=dict(rule,rated=0))).status_code==422
     machine=client.get("/api/fleet").json()["machines"][0]
+    motor=dict(factory="f",machine="motor-001",profile="motor",device_id="sim-motor-001")
+    assert client.post("/api/devices",json=motor).is_success
+    focused=client.get("/api/fleet?factory=f&machine=motor-001").json()
+    assert [m["machine"] for m in focused["machines"]]==["motor-001"]
+    assert client.get("/api/fleet?factory=other&machine=motor-001").status_code==404
+    assert client.get("/api/fleet?machine=motor-001").status_code==422
     assert machine["components"][0]["left"]==1
     assert machine["state"]==data["state"]
 

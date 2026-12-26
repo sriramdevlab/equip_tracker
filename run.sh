@@ -2,6 +2,11 @@
 set -e
 cd "$(dirname "$0")"
 if [ -f .env ]; then set -a; source .env; set +a; fi
+# Avoid starting another broker, demo seeder and simulator on a repeat launch.
+if curl -fsS --max-time 3 http://127.0.0.1:8000/openapi.json 2>/dev/null | grep -q '"/api/portfolio"'; then
+ echo "Tracker API is already running on port 8000. Dashboard: http://localhost:5173"
+ exit 0
+fi
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 if [ "${LOCAL_OLLAMA:-false}" = true ] && [ -x .ollama-local/ollama ] && ! curl -fsS --max-time 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
  HOME="$PWD/.ollama-local" OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$PWD/.ollama-local/models" .ollama-local/ollama serve >.ollama-local/server.log 2>&1 &
