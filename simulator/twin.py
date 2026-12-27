@@ -2,9 +2,11 @@
 
 import json
 import math
+from functools import lru_cache
 from pathlib import Path
 
 
+@lru_cache(maxsize=1)
 def reference():
     return json.loads(Path("profiles/vf2.json").read_text())
 

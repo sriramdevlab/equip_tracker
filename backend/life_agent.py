@@ -36,7 +36,7 @@ def life_report(machine, rule, question):
     return select_facts(facts, question)
 
 
-def select_facts(facts, question):
+def select_facts(facts, question, required=()):
     messages = [
         {"role":"system","content":(
             "Select the relevant facts to answer the question. For faster wear select wear, "
@@ -50,7 +50,7 @@ def select_facts(facts, question):
             reply = ollama.chat(client,messages,schema=schema)
             keys = json.loads(reply["content"])
             if isinstance(keys,list) and keys and all(k in facts for k in keys):
-                ordered = list(dict.fromkeys(keys))
+                ordered = list(dict.fromkeys([*required, *keys]))
                 if "wear" in ordered and "projection" not in ordered:
                     ordered.append("projection")
                 return {"source":"Ollama","answer":" ".join(facts[k] for k in ordered)}

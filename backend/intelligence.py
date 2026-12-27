@@ -318,15 +318,16 @@ def assess(req: Scenario, a=Depends(identity.admin)):
     if req.question:
         first = result["parts"][0]
         rule = next(c for c in profile.components if c.name == first["name"])
+        sensor = next(s for s in profile.sensors if s.key == rule.metric)
         facts = dict(
             life=f"{first['name']} is first to reach its assumed wear limit, in {first['projected']:,.1f} {profile.unit}.",
-            wear=f"{rule.metric} was {rule.direction} {rule.threshold} for {first['exposure']:.0%} of observed runtime. Average wear is {first['rate']:.2f}×.",
+            wear=f"{sensor.label} was {rule.direction} {rule.threshold:g} {sensor.unit} for {first['exposure']:.0%} of observed runtime. Average wear is {first['rate']:.2f}×.",
             inspection=rule.inspect,
             projection=f"At {req.daily:g} {profile.unit}/day the interval is {result['days']:,.1f} days. Doubling daily use halves that interval if wear stays constant.",
             assumptions="Component budgets are engineering inputs. This estimate does not establish a failure date or resale price.",
         )
         facts["reading"] = (
-            f"Latest {rule.metric}: {rows[-1]['metrics'][rule.metric]:g}."
+            f"Latest {sensor.label.lower()} reading was {rows[-1]['metrics'][rule.metric]:g} {sensor.unit}."
         )
-        result["answer"] = select_facts(facts, req.question)
+        result["answer"] = select_facts(facts, req.question, required=("life", "wear"))
     return result
