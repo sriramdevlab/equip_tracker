@@ -1,0 +1,22 @@
+{
+  "key": "haas-vf2",
+  "name": "Haas VF-2",
+  "category": "Vertical machining centre",
+  "unit": "hours",
+  "source": "https://www.haascnc.com/mx/Community/pre-install-guide/VF-2.html",
+  "notes": "Standard spindle ratings only. All other channels, thresholds, starting wear, life budgets and multipliers are illustrative.",
+  "sensors": [
+    {"key":"spindle_rpm","label":"Spindle speed","unit":"rpm","normal":4200,"stress":7000,"maximum":8100},
+    {"key":"power_kw","label":"Spindle power","unit":"kW","normal":8,"stress":19,"maximum":22.4},
+    {"key":"vibration_mm_s","label":"Bearing vibration","unit":"mm/s","normal":2.2,"stress":7.8},
+    {"key":"temperature_c","label":"Spindle temperature","unit":"°C","normal":49,"stress":88},
+    {"key":"coolant_l_min","label":"Coolant flow","unit":"L/min","normal":21,"stress":10},
+    {"key":"load_pct","label":"Axis load","unit":"%","normal":41,"stress":87,"maximum":100}
+  ],
+  "components":[
+    {"name":"Spindle bearing","metric":"vibration_mm_s","threshold":5,"direction":"above","factor":2.1,"rated":20000,"used":14600,"inspect":"Review bearing condition and alignment."},
+    {"name":"Spindle motor","metric":"temperature_c","threshold":78,"direction":"above","factor":1.7,"rated":30000,"used":14600,"inspect":"Review the thermal trend and cooling history."},
+    {"name":"Coolant pump","metric":"coolant_l_min","threshold":14,"direction":"below","factor":1.8,"rated":12000,"used":5100,"inspect":"Check flow measurement and filter service history."},
+    {"name":"Axis drive","metric":"load_pct","threshold":75,"direction":"above","factor":1.4,"rated":25000,"used":14600,"inspect":"Review duty cycle and drive load with a technician."}
+  ]
+}

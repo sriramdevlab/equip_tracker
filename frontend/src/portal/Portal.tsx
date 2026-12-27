@@ -1,3 +1,4 @@
+import LifeLab from "./LifeLab";
 import Applications from "./Applications";
 import { useState, useEffect, useMemo } from "react";
 import {
@@ -50,6 +51,7 @@ const pages = [
   "Users",
   "Equipment",
   "Lease requests",
+  "Equipment life lab",
 ];
 const icons = [
   LayoutDashboard,
@@ -68,6 +70,7 @@ const icons = [
   Users,
   Settings,
   FileChartColumn,
+  Activity,
 ];
 export default function Portal({
   token,
@@ -250,6 +253,7 @@ export default function Portal({
           </button>
         </div>
         {menuItem(0)}
+        {data?.role === "admin" && menuItem(16)}
         {data && !developer && menuItem(15)}
         {menuItem(10)}
         <button aria-expanded={reports} onClick={() => expandReports(!reports)}>
@@ -386,6 +390,7 @@ export default function Portal({
                   </button>
                 )}
               </div>
+              {page === 16 && data.role === "admin" && <LifeLab api={api} assets={data.assets} />}
               {page === 15 && !developer && <Applications data={data} api={api} />}
               {notice && (
                 <button className="mb-3" onClick={() => show("")}>

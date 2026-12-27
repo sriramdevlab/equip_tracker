@@ -94,3 +94,5 @@ OLLAMA_MODEL=qwen3:0.6b
 Start with `bash run.sh`. If Ollama is already listening, the launcher reuses it. The CLI and model files are machine-local and excluded from Git. For a new machine, install Ollama separately, run `ollama pull qwen3:0.6b` and set LOCAL_OLLAMA=false to use your existing service. Keep simulator hosts independent of the AI runtime.
 
 Open Maintenance and select a component. Ask uses Ollama, while Explain calculation always returns the deterministic breakdown. The machine report uses the same Ollama model. The status indicator checks model availability every 30 seconds. Readiness means the configured model is installed. To test actual inference against the local demo run `.venv/bin/python tests/ollama_smoke.py`. The 0.6B model is compact and may make factual mistakes. Verify numerical claims against the dashboard and review proposed rules before applying them.
+
+See [Equipment life lab](docs/LIFE_LAB.md) for the VF-2 demonstration and custom equipment profiles.

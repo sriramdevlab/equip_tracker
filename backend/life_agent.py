@@ -33,6 +33,10 @@ def life_report(machine, rule, question):
              "assumptions": "This is an estimate from configured wear rules. It cannot establish an exact failure date."}
     if rule["accelerated_seconds"]:
         facts["wear"] += " Sustained readings above this limit qualified for accelerated wear."
+    return select_facts(facts, question)
+
+
+def select_facts(facts, question):
     messages = [
         {"role":"system","content":(
             "Select the relevant facts to answer the question. For faster wear select wear, "
@@ -53,4 +57,4 @@ def life_report(machine, rule, question):
     except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
         pass
     return {"source":"Rule analysis · Ollama unavailable or response incomplete",
-            "answer":" ".join(summary)}
+            "answer":" ".join(facts.values())}

@@ -8,6 +8,13 @@ prefix = "industrial/v1/"+os.getenv("TENANT","demo")+"/"+os.getenv("FACTORY","pl
 count = int(os.getenv("COUNT","6"))
 
 def sample(i, t):
+    if kind == "haas-vf2":
+        from simulator.twin import readings, reference
+        scenario = os.getenv("SCENARIO", "normal")
+        name = f"{kind}-{i:03}"
+        return name, dict(schema_version="1.0", message_id=f"{boot}-{i}-{t}",
+            device_id="sim-"+name, machine_id=name, machine_type=kind,
+            timestamp=t, state="running", metrics=readings(reference()["sensors"], scenario, t))
     wave = math.sin(t/26+i)*.09 + math.cos(t/11)*.04
     state = "idle" if i==5 or int(t/120+i)%13==0 else "running"
     metrics = {k:round(v[0]*(1+wave+random.uniform(-.06,.06)),2) for k,v in profiles[kind].items()}

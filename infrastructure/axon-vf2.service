@@ -1,0 +1,21 @@
+[Unit]
+Description=Axon simulated Haas VF-2 MQTT feed
+Wants=axon-mqtt.service
+After=axon-mqtt.service
+
+[Service]
+User=axon
+WorkingDirectory=/home/axon/axon-deploy/current
+Environment=PROFILE=haas-vf2 SCENARIO=heavy COUNT=1 BACKFILL=0 FACTORY=simulation TENANT=demo MQTT_CLIENT_ID=axon-vf2-demo
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/axon/axon-deploy/current/.venv/bin/python -u -m simulator.run
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

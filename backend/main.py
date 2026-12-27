@@ -7,7 +7,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from ingestion.mqtt import client,connect
 import threading
 from datetime import datetime,timezone
-from . import applications, store, ollama, identity, portfolio, reviews, feed, reports
+from . import applications, store, ollama, identity, portfolio, reviews, feed, reports, intelligence
 from .identity import admin as access
 from .analytics import analyse
 
@@ -114,6 +114,7 @@ async def lifespan(app):
 
 app=FastAPI(lifespan=lifespan)
 
+app.include_router(intelligence.router)
 app.include_router(identity.router)
 app.include_router(portfolio.router)
 app.include_router(applications.router)

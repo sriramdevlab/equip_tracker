@@ -10,5 +10,5 @@ if [[ ! -f .lan/server.crt || "$(cat .lan/host)" != "$host" ]] || ! openssl x509
  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 365 -subj "/CN=$host" -addext "subjectAltName=IP:$host" -keyout .lan/server.key -out .lan/server.crt
  printf '%s' "$host" > .lan/host
 fi
-COPYFILE_DISABLE=1 tar -czf cnc-simulator.tar.gz simulator/*.py simulator/requirements.txt ingestion/*.py profiles/machines.json -C simulator start-linux.sh -C ../.lan server.crt host password
+COPYFILE_DISABLE=1 tar -czf cnc-simulator.tar.gz simulator/*.py simulator/requirements.txt ingestion/*.py profiles/machines.json profiles/vf2.json -C simulator start-linux.sh -C ../.lan server.crt host password
 chmod 600 cnc-simulator.tar.gz
