@@ -68,3 +68,39 @@ def test_metadata_ties_are_stable(series):
     for machine in ["b", "a"]:
         store.put("demo", "plant", machine, "device", {}, "registration", 101)
     assert [r["machine"] for r in store.records("demo","device")] == ["a","b"]
+
+
+def test_concurrent_requests_fit_the_same_window_once(monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    fits = []
+    ready = Barrier(2)
+
+    class Model:
+        def fit(self, data):
+            fits.append(data)
+            time.sleep(.05)
+            return self
+
+        def predict(self, data):
+            return [1]
+
+    monkeypatch.setattr(analytics, "IsolationForest", lambda **kw: Model())
+    rows = tuple((i, 10) for i in range(40))
+
+    def request():
+        ready.wait(timeout=5)
+        return analytics.unusual(rows)
+
+    analytics._fit.cache_clear()
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(request) for _ in range(2)]
+            assert [j.result() for j in jobs] == [False, False]
+        assert len(fits) == 1
+        analytics.unusual(rows + ((40, 10),))
+        assert len(fits) == 2
+    finally:
+        analytics._fit.cache_clear()

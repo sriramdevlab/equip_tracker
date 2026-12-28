@@ -1,10 +1,21 @@
 import time
 from functools import lru_cache
 from itertools import islice
+from threading import Lock
 from sklearn.ensemble import IsolationForest
 
-@lru_cache(maxsize=128)
+# lru_cache allows parallel misses. Coalesce identical sensor windows when
+# Portfolio and Monitoring refresh together, retaining parallelism for others.
+_fit_locks = [Lock() for _ in range(64)]
+
+
 def unusual(rows):
+    with _fit_locks[hash(rows) % len(_fit_locks)]:
+        return _fit(rows)
+
+
+@lru_cache(maxsize=128)
+def _fit(rows):
     model = IsolationForest(n_estimators=24, random_state=4, contamination=.03).fit(rows[:-1])
     return model.predict(rows[-1:])[0] < 0
 
