@@ -434,7 +434,11 @@ export default function Portal({
               {data.role === "admin" &&
                 screen(9, <DeveloperAccounts api={api} />)}
               {page === 4 && data.role === "admin" && (
-                <Register save={save} discoveries={data.discoveries} />
+                <Register
+                  assets={data.assets}
+                  save={save}
+                  discoveries={data.discoveries}
+                />
               )}
               {admin &&
                 screen(

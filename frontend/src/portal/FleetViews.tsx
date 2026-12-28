@@ -1,3 +1,4 @@
+import { sensorLabel } from "../sensors";
 import { useEffect, useState, useRef } from "react";
 import {
   ResponsiveContainer,
@@ -27,7 +28,6 @@ import {
   keyOf,
   machineType,
   num,
-  display,
   RequestApi,
 } from "./api";
 import { CustomerSummary, TypeTabs } from "./FleetGroups";
@@ -406,7 +406,13 @@ function EquipmentReport({
       {Array.from(new Set(assets.map((a) => a.profile))).map((profile) => {
         const group = assets.filter((a) => a.profile === profile);
         const keys = Array.from(
-          new Set(group.flatMap((a) => Object.keys(a.metrics || {}))),
+          new Set(
+            group.flatMap((a) => [
+              ...Object.keys(a.metrics || {}),
+              ...Object.keys(a.limits || {}),
+              ...Object.keys(a.config?.sensors || {}),
+            ]),
+          ),
         );
         return (
           <section className="card overflow-auto" key={profile}>
@@ -422,7 +428,7 @@ function EquipmentReport({
                     "Working hours",
                     "Idle hours",
                     "Utilization",
-                    ...keys.map(display),
+                    ...keys.map(sensorLabel),
                   ].map((x, i) => (
                     <th key={i}>{x}</th>
                   ))}

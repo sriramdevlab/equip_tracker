@@ -3,10 +3,12 @@ import type { Save } from "./Companies";
 import { Asset, keyOf, num } from "./api";
 
 export function Register({
+  assets,
   save,
   discoveries,
 }: {
   save: Save;
+  assets: Asset[];
   discoveries: import("./api").Data["discoveries"];
 }) {
   const [saving, setSaving] = useState(false);
@@ -75,6 +77,7 @@ export function Register({
                 required
                 maxLength={64}
                 pattern="[-a-zA-Z0-9_]+"
+                placeholder={i === 3 ? "Choose or type a new type" : undefined}
                 list={i === 3 ? "types" : undefined}
               />
             </label>
@@ -92,11 +95,13 @@ export function Register({
             <input name="serial" maxLength={100} />
           </label>
           <datalist id="types">
-            {["cnc", "motor", "compressor", "generator", "forklift"].map(
-              (t) => (
+            {Array.from(
+              new Set([...assets, ...discoveries].map((a) => a.profile)),
+            )
+              .sort()
+              .map((t) => (
                 <option key={t}>{t}</option>
-              ),
-            )}
+              ))}
           </datalist>
         </div>
         <button className="primary">Register equipment</button>

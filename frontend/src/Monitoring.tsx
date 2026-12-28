@@ -1,3 +1,4 @@
+import { sensorLabel } from "./sensors";
 import LifePanel from "./LifePanel";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -312,12 +313,30 @@ export default function Monitoring({
             </div>
           )}
         </div>
+        <div className="sensorReadings" aria-label="Sensor readings">
+          {keys.map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={key === k}
+              title={key}
+              onClick={() => choose(key)}
+            >
+              <small>{sensorLabel(key)}</small>
+              <strong>{m.metrics[key] ?? "—"}</strong>
+            </button>
+          ))}
+        </div>
         <div className="row my-4">
           <strong className="text-2xl">{m.metrics[k] ?? "—"}</strong>
-          <select value={k} onChange={(e) => choose(e.target.value)}>
+          <select
+            aria-label="Trend sensor"
+            value={k}
+            onChange={(e) => choose(e.target.value)}
+          >
             {keys.map((x) => (
               <option key={x} value={x}>
-                {label(x)}
+                {sensorLabel(x)}
               </option>
             ))}
           </select>
@@ -348,7 +367,7 @@ export default function Monitoring({
             />
             <Area
               dataKey="value"
-              name={label(k || "")}
+              name={sensorLabel(k || "")}
               stroke="#059c86"
               strokeWidth={2.2}
               fill="url(#fill)"
@@ -535,10 +554,9 @@ export default function Monitoring({
               save({
                 kind: "limits",
                 values: Object.fromEntries(
-                  Array.from(new FormData(e.currentTarget), ([a, b]) => [
-                    a,
-                    Number(b),
-                  ]),
+                  Array.from(new FormData(e.currentTarget))
+                    .filter(([, value]) => value !== "")
+                    .map(([name, value]) => [name, Number(value)]),
                 ),
               });
             }}
@@ -547,10 +565,10 @@ export default function Monitoring({
             <div className="stats">
               {keys.map((x) => (
                 <label key={x}>
-                  {label(x)} · {m.metrics[x]}
+                  {sensorLabel(x)} · {m.metrics[x]}
                   <input
                     type="number"
-                    required
+                    placeholder="No custom limit"
                     step="any"
                     name={x}
                     disabled={readonly}
