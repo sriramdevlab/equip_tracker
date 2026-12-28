@@ -282,27 +282,43 @@ aside {
 .portal .companyRow small {
   overflow-wrap: anywhere;
 }
-.portal aside .submenu {
-  margin: 4px 0 12px 18px;
-  border-left: 1px solid #365065;
-  padding-left: 7px;
+.portalMenu section {
+  margin-top: 16px;
 }
-.portal aside .submenu button {
-  font-size: 13px;
-  gap: 7px;
-  padding: 9px 6px;
-  margin: 0;
+.portalMenu small {
+  margin: 0 10px 5px;
+  font-weight: 600;
+  color: #8eacc0;
+  text-transform: uppercase;
+  letter-spacing: .14em;
 }
-.portal aside button[aria-expanded="false"] svg:last-child {
-  transform: rotate(-90deg);
+.portalMenu button {
+  padding: 8px 10px;
+  margin: 2px 0;
+  gap: 10px;
+  text-align: left;
 }
-.portal aside > small {
-  display: block;
-  margin-top: 24px;
-}
-.portal aside .submenu svg {
-  width: 15px;
+.portalMenu svg {
   flex-shrink: 0;
+}
+.portal .portalMenu button[aria-current="page"] {
+  box-shadow: inset 3px 0 #40d6b1;
+}
+.portal aside .brand {
+  margin-bottom: 14px;
+}
+.portal .reportTools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.portal .reportTools input {
+  margin: 0;
+  width: auto;
+}
+.portal .reportTools button:disabled {
+  color: #62758d;
 }
 .portal .filters label {
   min-width: 200px;

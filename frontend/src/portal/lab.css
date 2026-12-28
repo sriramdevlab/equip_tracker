@@ -165,10 +165,10 @@
   }
 }
 @media print {
-  .portal:has(.lifeLab) :is(aside, header, .noPrint) {
+  .portal.labOpen :is(aside, header, .noPrint) {
     display: none !important;
   }
-  .portal:has(.lifeLab) main {
+  .portal.labOpen main {
     margin: 0;
   }
   .lifeLab .labHero,

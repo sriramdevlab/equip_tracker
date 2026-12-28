@@ -1,6 +1,6 @@
 import LifeLab from "./LifeLab";
 import Applications from "./Applications";
-import { useState, useEffect, useMemo } from "react";
+import { Activity as Screen, useState, useEffect, useMemo } from "react";
 import {
   Activity,
   Boxes,
@@ -25,13 +25,7 @@ import { DeveloperAccounts, Diagnostics } from "./Diagnostics";
 import { Radio, Code2 } from "lucide-react";
 import UserTable from "./Users";
 import { FleetViews } from "./FleetViews";
-import {
-  LayoutDashboard,
-  FileChartColumn,
-  CalendarDays,
-  Settings,
-  ChevronDown,
-} from "lucide-react";
+import { LayoutDashboard, FileChartColumn, CalendarDays } from "lucide-react";
 import Monitoring from "../Monitoring";
 
 const pages = [
@@ -45,11 +39,10 @@ const pages = [
   "My profile",
   "MQTT feed",
   "Developers",
-  "Manage equipment",
+  "Equipment",
   "Equipment summary",
   "Monthly summary",
   "Users",
-  "Equipment",
   "Lease requests",
   "Equipment life lab",
 ];
@@ -68,7 +61,6 @@ const icons = [
   FileChartColumn,
   CalendarDays,
   Users,
-  Settings,
   FileChartColumn,
   Activity,
 ];
@@ -95,9 +87,11 @@ export default function Portal({
       set(await api("portfolio"));
       fail("");
     } catch (e) {
-      fail(e instanceof DOMException && e.name === "TimeoutError"
-        ? "Portfolio took longer than 30 seconds. Retrying automatically."
-        : String(e));
+      fail(
+        e instanceof DOMException && e.name === "TimeoutError"
+          ? "Portfolio took longer than 30 seconds. Retrying automatically."
+          : String(e),
+      );
     }
   }
   useEffect(() => {
@@ -125,9 +119,12 @@ export default function Portal({
       return false;
     }
   }
+  // Mount only visited sections. React pauses effects (including polling)
+  // while a screen is hidden and restores its state when it returns.
+  const [visited, remember] = useState(() => new Set([0]));
   function nav(i: number) {
     go(i);
-    if ([1, 2, 4, 9, 13, 14].includes(i)) expandSettings(true);
+    remember((seen) => (seen.has(i) ? seen : new Set([...seen, i])));
     scope("");
     category("");
     window.scrollTo(0, 0);
@@ -138,14 +135,31 @@ export default function Portal({
   }
   const developer = data?.role === "developer";
   const admin = data?.role === "admin" || developer;
-  const [reports, expandReports] = useState(true),
-    [settings, expandSettings] = useState(false);
+  const sections: [string, number[]][] = [
+    [
+      "Fleet",
+      [10, ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
+    ],
+    ["Leasing", [...(developer ? [] : [14]), ...(admin ? [3] : [])]],
+    ["Reports", [11, 12]],
+    ["Directory", admin ? [1, 2] : []],
+    ["Admin", data?.role === "admin" ? [13, 9, 8] : developer ? [8] : []],
+    ["Account", data?.role === "customer" ? [7] : []],
+  ];
+  function screen(i: number, content: React.ReactNode) {
+    return visited.has(i) ? (
+      <Screen key={i} mode={page === i && !a ? "visible" : "hidden"}>
+        <div>{content}</div>
+      </Screen>
+    ) : null;
+  }
   function menuItem(i: number) {
     const Icon = icons[i];
     return (
       <button
         key={i}
-        className={page === i ? "active" : ""}
+        className={page === i || (page === 4 && i === 10) ? "active" : ""}
+        aria-current={page === i ? "page" : undefined}
         onClick={() => nav(i)}
       >
         <Icon size={17} />
@@ -239,7 +253,7 @@ export default function Portal({
     show("");
   }
   return (
-    <div className="portal">
+    <div className={page === 15 ? "portal labOpen" : "portal"}>
       <aside className={menu ? "show" : ""}>
         <div className="brand">
           <Activity />
@@ -252,36 +266,19 @@ export default function Portal({
             ×
           </button>
         </div>
-        {menuItem(0)}
-        {data?.role === "admin" && menuItem(16)}
-        {data && !developer && menuItem(15)}
-        {menuItem(10)}
-        <button aria-expanded={reports} onClick={() => expandReports(!reports)}>
-          <FileChartColumn size={17} />
-          Reports
-          <ChevronDown size={15} className="ml-auto" />
-        </button>
-        {reports && <div className="submenu">{[11, 12].map(menuItem)}</div>}
-        {admin && (
-          <>
-            <button
-              aria-expanded={settings}
-              onClick={() => expandSettings(!settings)}
-            >
-              <Settings size={17} />
-              {developer ? "Directory" : "Admin"}
-              <ChevronDown className="ml-auto" size={15} />
-            </button>
-            {settings && (
-              <div className="submenu">
-                {(developer ? [1, 2] : [13, 1, 14, 2, 9]).map(menuItem)}
-              </div>
+        <nav aria-label="Main navigation" className="portalMenu">
+          {menuItem(0)}
+          {data &&
+            sections.map(
+              ([title, links]) =>
+                links.length > 0 && (
+                  <section key={title} aria-label={title}>
+                    <small>{title}</small>
+                    {links.map(menuItem)}
+                  </section>
+                ),
             )}
-            <small>OPERATIONS</small>
-            {[5, 6, 3, 8].map(menuItem)}
-          </>
-        )}
-        {data?.role === "customer" && menuItem(7)}
+        </nav>
         <footer>
           <button onClick={logout}>
             <LogOut size={17} /> Sign out
@@ -381,40 +378,40 @@ export default function Portal({
                 )}
                 {page === 0 && (
                   <button className="primary" onClick={() => nav(10)}>
-                    Manage equipment →
+                    View equipment →
                   </button>
                 )}
-                {!developer && admin && page === 10 && !a && (
-                  <button className="primary" onClick={() => nav(4)}>
-                    + Add equipment
-                  </button>
+                {page === 4 && (
+                  <button onClick={() => nav(10)}>← Equipment</button>
                 )}
               </div>
-              {page === 16 && data.role === "admin" && <LifeLab api={api} assets={data.assets} />}
-              {page === 15 && !developer && <Applications data={data} api={api} />}
+              {data.role === "admin" &&
+                screen(15, <LifeLab api={api} assets={data.assets} />)}
+              {!developer && screen(14, <Applications data={data} api={api} />)}
               {notice && (
                 <button className="mb-3" onClick={() => show("")}>
                   {notice} ✓
                 </button>
               )}
-              {([0, 10, 11, 12].includes(page) ||
-                (page === 14 && data.role === "admin")) && (
-                <div hidden={!!a}>
+              {[0, 10, 11, 12].map((id) =>
+                screen(
+                  id,
                   <FleetViews
-                    key={page}
-                    page={page}
+                    page={id}
                     data={data}
                     api={api}
                     save={save}
                     detail={detail}
                     open={openCompany}
                     add={() => nav(4)}
-                  />
-                </div>
+                  />,
+                ),
               )}
-              {page === 13 && data.role === "admin" && (
-                <UserTable api={api} nav={nav} open={openCompany} />
-              )}
+              {data.role === "admin" &&
+                screen(
+                  13,
+                  <UserTable api={api} nav={nav} open={openCompany} />,
+                )}
               {directory && admin && (
                 <Companies
                   key={page}
@@ -433,12 +430,24 @@ export default function Portal({
                   save={save}
                 />
               )}
-              {page === 8 && admin && <Diagnostics api={api} />}
-              {page === 9 && data.role === "admin" && (
-                <DeveloperAccounts api={api} />
+              {admin && screen(8, <Diagnostics api={api} />)}
+              {data.role === "admin" &&
+                screen(9, <DeveloperAccounts api={api} />)}
+              {page === 4 && data.role === "admin" && (
+                <Register save={save} discoveries={data.discoveries} />
               )}
-              {page === 4 && data.role === "admin" && <Register save={save} discoveries={data.discoveries} />}
-              {admin && (page === 5 || (maintenance && a)) && (
+              {admin &&
+                screen(
+                  5,
+                  <Monitoring
+                    token={token}
+                    tenant={tenant}
+                    data={data}
+                    openCompany={openCompany}
+                    maintain={maintain}
+                  />,
+                )}
+              {admin && maintenance && a && (
                 <Monitoring
                   key={a ? keyOf(a) : "overview"}
                   token={token}

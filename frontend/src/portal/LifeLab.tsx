@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, Pause, Play, Printer, ArrowRight } from "lucide-react";
 import { Asset, RequestApi, keyOf, num } from "./api";
 import "./lab.css";
@@ -237,12 +237,18 @@ function Experiment({
     machine: machine?.machine,
   };
   const query = JSON.stringify(req);
+  const previousQuery = useRef("");
   useEffect(() => {
     let active = true,
       timer: number;
-    setResult(undefined);
-    fail("");
-    answer("");
+    if (query !== previousQuery.current) {
+      previousQuery.current = query;
+      setResult(undefined);
+      fail("");
+      answer("");
+    } else if (pause && result) {
+      return;
+    }
     async function update() {
       try {
         const next = await api("intelligence/assess", JSON.parse(query));

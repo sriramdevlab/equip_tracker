@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   ResponsiveContainer,
   PieChart,
@@ -90,7 +90,7 @@ export function FleetViews({
   const assets = base
     .filter((a) => !type || a.profile === type)
     .sort((a, b) => a.machine.localeCompare(b.machine));
-  const manage = page === 14;
+  const manage = page === 10 && data.role === "admin";
   const customerLink = (a: Asset) =>
     company(a) ? (
       <button className="companyLink" onClick={() => open(customerOf(a))}>
@@ -158,7 +158,7 @@ export function FleetViews({
       {page === 0 && staff && !customer && (
         <CustomerSummary customers={companies} assets={assets} open={open} />
       )}
-      {(page === 10 || manage) && (
+      {page === 10 && (
         <section className="card overflow-auto">
           <h2>{assets.length} equipment records</h2>
           <table>
@@ -255,7 +255,18 @@ export function FleetViews({
         </section>
       )}
       {page === 11 && <EquipmentReport assets={assets} detail={detail} />}
-      {page === 12 && <Monthly assets={assets} api={api} />}
+      {page === 12 && (
+        <Monthly
+          assets={assets}
+          api={api}
+          scope={JSON.stringify([
+            data.role,
+            data.assets
+              .map((a) => [keyOf(a), a.start, a.lease?.revision])
+              .sort(),
+          ])}
+        />
+      )}
     </>
   );
 }
@@ -452,33 +463,82 @@ function total(rows: Times[]) {
     for (const k of Object.keys(sums) as (keyof Times)[]) sums[k] += r[k];
   return sums;
 }
-function Monthly({ assets, api }: { assets: Asset[]; api: RequestApi }) {
+type Report = { data: Month; updated: number };
+
+function Monthly({
+  assets,
+  api,
+  scope,
+}: {
+  assets: Asset[];
+  api: RequestApi;
+  scope: string;
+}) {
   const [month, set] = useState(currentMonth),
-    [result, update] = useState<Month>(),
-    [error, fail] = useState("");
+    [refresh, reload] = useState(0),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  // Session-local cache. One request per month even if the user leaves
+  // while the server is still calculating the report.
+  const reports = useRef(new Map<string, Report>());
+  const pending = useRef(new Map<string, Promise<Report>>());
+  const [shown, show] = useState<{ key: string; report: Report }>();
+  const key = scope + ":" + month;
+  const report = shown?.key === key ? shown.report : undefined;
+  const result = report?.data;
   useEffect(() => {
-    let active = true;
-    update(undefined);
     fail("");
+    wait(false);
     if (!month) return;
-    const load = () =>
-      api("reports/monthly?month=" + month)
-        .then((r) => {
-          if (active) {
-            update(r);
-            fail("");
-          }
-        })
-        .catch((e) => {
-          if (active) fail(String(e));
-        });
-    load();
-    const timer = setInterval(load, 60000);
+    let active = true;
+    let timer: number;
+    const cache = reports.current;
+    const requests = pending.current;
+
+    function schedule(delay: number) {
+      if (month === currentMonth()) timer = window.setTimeout(load, delay);
+    }
+    async function load() {
+      wait(true);
+      try {
+        let request = requests.get(key);
+        if (!request) {
+          request = api("reports/monthly?month=" + month)
+            .then((data: Month) => {
+              const next = { data, updated: Date.now() };
+              cache.delete(key);
+              cache.set(key, next);
+              if (cache.size > 12) cache.delete(cache.keys().next().value);
+              return next;
+            })
+            .finally(() => requests.delete(key));
+          requests.set(key, request);
+        }
+        const next = await request;
+        if (active) {
+          show({ key, report: next });
+          fail("");
+        }
+      } catch (e) {
+        if (active) fail(String(e));
+      } finally {
+        if (active) {
+          wait(false);
+          schedule(60000);
+        }
+      }
+    }
+    const cached = cache.get(key);
+    if (cached) show({ key, report: cached });
+    const age = cached ? Date.now() - cached.updated : Infinity;
+    const ttl = month === currentMonth() ? 60000 : 15 * 60000;
+    if (age >= ttl || requests.has(key)) load();
+    else schedule(ttl - age);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [month, api]);
+  }, [month, key, api, refresh]);
   const rows = assets.flatMap((a) =>
     result?.[keyOf(a)]
       ? [{ ...result[keyOf(a)], machine: a.machine, id: keyOf(a) }]
@@ -503,19 +563,36 @@ function Monthly({ assets, api }: { assets: Asset[]; api: RequestApi }) {
     <section className="card overflow-auto">
       <div className="row">
         <h2>Monthly utilization</h2>
-        <input
-          type="month"
-          aria-label="Report month"
-          className="search"
-          max={currentMonth()}
-          value={month}
-          onChange={(e) => set(e.target.value)}
-        />
+        <div className="reportTools">
+          {report && (
+            <small>
+              Updated {new Date(report.updated).toLocaleTimeString()}
+            </small>
+          )}
+          <input
+            type="month"
+            aria-label="Report month"
+            className="search"
+            max={currentMonth()}
+            value={month}
+            onChange={(e) => set(e.target.value)}
+          />
+          <button
+            disabled={busy || !month}
+            onClick={() => {
+              reports.current.delete(key);
+              reload((n) => n + 1);
+            }}
+          >
+            {busy ? "Refreshing…" : "Refresh report"}
+          </button>
+        </div>
       </div>
-      {error ? (
-        <p role="alert">{error}</p>
-      ) : !result ? (
-        <p>{month ? "Calculating recorded hours…" : "Choose a month."}</p>
+      {error && <p role="alert">{error}</p>}
+      {!result ? (
+        error ? null : (
+          <p>{month ? "Calculating recorded hours…" : "Choose a month."}</p>
+        )
       ) : (
         <>
           <div className="row my-5">
@@ -532,7 +609,13 @@ function Monthly({ assets, api }: { assets: Asset[]; api: RequestApi }) {
                 <Tooltip formatter={(v) => hours(Number(v) * 3600)} />
                 <Legend />
                 {["Working", "Idle", "Stopped", "Fault"].map((k, i) => (
-                  <Bar key={k} dataKey={k} stackId="hours" fill={palette[i]} />
+                  <Bar
+                    key={k}
+                    dataKey={k}
+                    stackId="hours"
+                    fill={palette[i]}
+                    isAnimationActive={false}
+                  />
                 ))}
               </BarChart>
             </ResponsiveContainer>
