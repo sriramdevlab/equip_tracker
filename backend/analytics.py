@@ -1,29 +1,52 @@
 import time
+from functools import lru_cache
+from itertools import islice
 from sklearn.ensemble import IsolationForest
 
-def analyse(samples,rules,limits):
-    run=idle=0
-    usage=[r["used"] for r in rules]
-    recent=[[0,0] for _ in rules]
-    cutoff=samples[-1]["timestamp"]-3600 if samples else 0
-    timers=[0]*len(rules)
-    for a,b in zip(samples,samples[1:]):
+@lru_cache(maxsize=128)
+def unusual(rows):
+    model = IsolationForest(n_estimators=24, random_state=4, contamination=.03).fit(rows[:-1])
+    return model.predict(rows[-1:])[0] < 0
+
+
+def initial(rules):
+    return dict(run=0, idle=0, lease=0, usage=[r["used"] for r in rules],
+                timers=[0]*len(rules))
+
+
+def accumulate(samples, rules, state, start=None, recent=None, cutoff=0):
+    """Fold each interval exactly once, including timers spanning checkpoints."""
+    usage, timers = state["usage"], state["timers"]
+    run, idle = state["run"], state["idle"]
+    for a,b in zip(samples,islice(samples,1,None)):
         dt=b["timestamp"]-a["timestamp"]
         if dt>20 or a["state"]!="running":
             timers=[0]*len(rules)
             if dt<=20 and a["state"]=="idle": idle+=dt
             continue
         run+=dt
+        if start is not None:
+            state["lease"] += max(0,b["timestamp"]-max(a["timestamp"],start))
         for i,r in enumerate(rules):
             if a["timestamp"]<r.get("since",0): continue
             high=r["metric"] in a["metrics"] and a["metrics"][r["metric"]]>r["threshold"]
             prev=timers[i]
             timers[i]=prev+dt if high else 0
             extra=max(0,timers[i]-max(prev,r["duration"]))
-            if a["timestamp"]>=cutoff and r["metric"] in a["metrics"]:
+            if recent is not None and a["timestamp"]>=cutoff and r["metric"] in a["metrics"]:
                 recent[i][0]+=dt
                 recent[i][1]+=extra
             usage[i]+=(dt+extra*(r["factor"]-1))/3600
+    state.update(run=run, idle=idle, timers=timers)
+
+
+def analyse(samples,rules,limits,state=None,start=None):
+    if state is None:
+        state=initial(rules)
+    recent=[[0,0] for _ in rules]
+    cutoff=samples[-1]["timestamp"]-3600 if samples else 0
+    accumulate(samples, rules, state, start, recent, cutoff)
+    run, idle, usage = state["run"], state["idle"], state["usage"]
     alerts=[]
     for r,u,(observed,accelerated) in zip(rules,usage,recent):
         r["left"]=max(0,r["rated"]-u)
@@ -40,9 +63,8 @@ def analyse(samples,rules,limits):
         if k in limits and v>limits[k]: alerts.append(k+" above limit")
     keys=sorted(metrics)
     rows=[[s["metrics"][k] for k in keys] for s in samples[-240:] if keys and all(k in s["metrics"] for k in keys) and s["state"]==latest["state"]]
-    if len(rows)>=40:
-        model=IsolationForest(n_estimators=24,random_state=4,contamination=.03).fit(rows[:-1])
-        if model.predict(rows[-1:])[0]<0: alerts.append("Unusual sensor pattern")
+    if len(rows)>=40 and unusual(tuple(map(tuple,rows))):
+        alerts.append("Unusual sensor pattern")
     online=time.time()-latest.get("timestamp",0)<20
     if not online:
         for r in rules:

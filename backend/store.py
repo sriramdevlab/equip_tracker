@@ -14,13 +14,41 @@ def connection():
 if url:
     key=os.environ["SUPABASE_SERVICE_KEY"]
     api=httpx.Client(base_url=url+"/rest/v1/",headers={"apikey":key,"Authorization":"Bearer "+key})
-else:
+
+
+def init_sqlite():
     with connection() as con:
         con.execute("pragma journal_mode=WAL").fetchone()
         con.executescript("""create table if not exists monitoring(
         tenant text,factory text,machine text,kind text,id text,ts integer,body text,
         primary key(tenant,factory,machine,kind,id));
-        create index if not exists monitor_time on monitoring(tenant,factory,machine,kind,ts desc);""")
+        create index if not exists monitor_time on monitoring(tenant,factory,machine,kind,ts desc);
+        create index if not exists monitor_metadata on monitoring(tenant,kind,ts desc,id desc)
+          where kind!='telemetry';
+        create table if not exists runtime_prefix(
+          tenant text, factory text, machine text, leased integer,
+          signature text, boundary integer, totals text,
+          primary key(tenant,factory,machine,leased));
+        create trigger if not exists prefix_late after insert on monitoring
+          when new.kind='telemetry' begin
+          delete from runtime_prefix where tenant=new.tenant and factory=new.factory
+            and machine=new.machine and boundary>=new.ts;
+        end;
+        create trigger if not exists prefix_delete after delete on monitoring
+          when old.kind='telemetry' begin
+          delete from runtime_prefix where tenant=old.tenant and factory=old.factory
+            and machine=old.machine;
+        end;
+        create trigger if not exists prefix_update after update on monitoring
+          when old.kind='telemetry' or new.kind='telemetry' begin
+          delete from runtime_prefix where
+            (tenant=old.tenant and factory=old.factory and machine=old.machine)
+            or (tenant=new.tenant and factory=new.factory and machine=new.machine and boundary>=new.ts);
+        end;""")
+
+if not url:
+    init_sqlite()
+
 
 def put(tenant,factory,machine,kind,body,id=None,ts=None):
     row=dict(tenant=tenant,factory=factory,machine=machine,kind=kind,id=id or uuid.uuid4().hex,
@@ -65,11 +93,16 @@ def read(tenant,kind,factory=None,machine=None,limit=720,offset=0):
     if url:
         return api.get("monitoring",params={**{k:"eq."+v for k,v in where.items()},
             "order":"ts.desc,id.desc","limit":limit,"offset":offset}).raise_for_status().json()
+    metadata = kind != "telemetry" and not machine
+    # Expose the partial-index predicate to SQLite. Registrations can share
+    # both timestamp and ID, so preserve deterministic ordering across pages.
+    extra = " and kind!='telemetry'" if metadata else ""
+    order = "ts desc,id desc,factory,machine" if metadata else "ts desc,id desc"
     with reader() as con:
         con.row_factory=sqlite3.Row
         return [dict(r,body=json.loads(r["body"])) for r in con.execute(
             "select * from monitoring where "+" and ".join(k+"=?" for k in where)+
-            " order by ts desc,id desc limit ? offset ?",[*where.values(),limit,offset])]
+            extra + " order by " + order + " limit ? offset ?",[*where.values(),limit,offset])]
 
 
 def records(tenant,kind,factory=None,machine=None):

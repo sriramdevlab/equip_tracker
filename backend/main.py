@@ -7,7 +7,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from ingestion.mqtt import client,connect
 import threading
 from datetime import datetime,timezone
-from . import applications, store, ollama, identity, portfolio, reviews, feed, reports, intelligence
+from . import applications, store, ollama, identity, portfolio, reviews, feed, reports, intelligence, runtime
 from .identity import admin as access
 from .analytics import analyse
 
@@ -141,7 +141,6 @@ def register(d:Device,a=Depends(access)):
 def overview(t,d,start=None):
     f,m,p=d["factory"],d["machine"],d["profile"]
     def events(k): return store.read(t,k,f,m)
-    samples=store.samples(t,f,m)
     limits={k:v[1] for k,v in profiles.get(p,{}).items()}
     config=events("limits")
     asset=portfolio.current(t,f,m,"asset")
@@ -150,9 +149,6 @@ def overview(t,d,start=None):
         limits={k:v for k,v in sensors.items() if v is not None}
     if config and (sensors is None or config[0]["id"]>asset["revision"]):
         limits.update({k:v for k,v in config[0]["body"]["values"].items() if sensors is None or k in sensors})
-    if sensors is not None:
-        for sample in samples:
-            sample["metrics"]={k:v for k,v in sample["metrics"].items() if k in sensors}
     metric="vibration_mm_s" if "vibration_mm_s" in limits else "temperature_c"
     rules={}
     for e in events("rule"):
@@ -161,14 +157,14 @@ def overview(t,d,start=None):
     if p=="cnc" and not store.url and d["device_id"].startswith("sim-"):
         for name,used in [("Spindle bearing",16500 if m=="cnc-003" else 7200),("Coolant pump",4000)]:
             rules.setdefault(name,dict(name=name,rated=20000,used=used,threshold=5,metric=metric,duration=60,factor=1.5,warn=20))
-    result=analyse(samples,list(rules.values()),limits)
+    start_ts=datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() if start else None
+    components=list(rules.values())
+    samples,totals=runtime.window(t,f,m,components,sensors,start_ts)
+    result=analyse(samples,components,limits,totals,start_ts)
     missing=sorted(set(sensors or {})-set(result["metrics"]))
     if missing or result["state"]=="offline":
         result["health"]=None
-    start_ts=datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() if start else None
-    seconds=sum(max(0,b["timestamp"]-max(a["timestamp"],start_ts)) for a,b in zip(samples,samples[1:])
-        if a["state"]=="running" and b["timestamp"]-a["timestamp"]<=20) if start else 0
-    return dict(**d,limits=limits,missing=missing,lease_seconds=seconds,history=samples[-120:],log=events("service"),**result)
+    return dict(**d,limits=limits,missing=missing,lease_seconds=totals["lease"],history=samples[-120:],log=events("service"),**result)
 
 @app.get("/api/fleet")
 def fleet(a=Depends(identity.staff),factory:Slug=None,machine:Slug=None):
