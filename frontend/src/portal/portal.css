@@ -431,3 +431,51 @@ aside {
   border-color: #078173;
   color: #065e54;
 }
+
+.typeBars {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.typeBar {
+  display: grid;
+  grid-template-columns: 36% minmax(0,1fr) 3.5em;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  font-size: 13px;
+}
+.typeBar span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.typeBar div { display:flex; height:16px; border-radius:4px; overflow:hidden }
+.typeBar b { text-align:right; font-variant-numeric:tabular-nums }
+.fleetInsights {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));
+  gap:18px;
+  margin-top:16px;
+}
+.fleetInsights strong { display:block;font-size:24px;margin:4px 0 }
+.portal dialog.assignMany {
+  margin:auto;
+  width:min(580px,94vw);
+  max-height:90dvh;
+  overflow:auto;
+  padding:22px;
+  border-radius:16px;
+  color:inherit;
+}
+.assignMany::backdrop {background:#10223688}
+.assignMany fieldset,.assignMany form {display:grid;gap:14px;min-width:0}
+.assignMany .pickList {max-height:32dvh;overflow:auto}
+.assignMany .pickList label {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:10px;
+  cursor:pointer;
+  overflow-wrap:anywhere;
+  border-bottom:1px solid #e6edf2;
+}
+.assignMany .pickList label:has(:checked) {background:#ecfaf6}
+.assignMany .pickList input {width:18px;height:18px;accent-color:#078173}
+.assignMany .pickList small {display:block}

@@ -1,3 +1,4 @@
+import AssignMany from "./AssignMany";
 import LifeLab from "./LifeLab";
 import Applications from "./Applications";
 import { Activity as Screen, useState, useEffect, useMemo } from "react";
@@ -310,81 +311,87 @@ export default function Portal({
           {!data && !error && <p>Loading portfolio…</p>}
           {data && (
             <>
-              <div className="row mb-5">
-                <div>
-                  {group && a ? (
-                    <nav className="trail" aria-label="Breadcrumb">
-                      <button onClick={() => nav(page)}>{pages[page]}</button>
-                      <span>›</span>
-                      <button onClick={() => pick("")}>{groupName}</button>
-                      <span>›</span>
-                      <span>{a.label}</span>
-                    </nav>
-                  ) : (
-                    (group || a) && (
-                      <button
-                        className="mb-2"
-                        onClick={() => (group ? nav(page) : pick(""))}
-                      >
-                        ← Back to {pages[page].toLowerCase()}
-                      </button>
-                    )
-                  )}
-                  <h1>{a?.label || (group ? groupName : pages[page])}</h1>
-                  {a ? (
-                    <div className="row justify-start">
+              {page !== 0 && (
+                <div className="row mb-5">
+                  <div>
+                    {group && a ? (
+                      <nav className="trail" aria-label="Breadcrumb">
+                        <button onClick={() => nav(page)}>{pages[page]}</button>
+                        <span>›</span>
+                        <button onClick={() => pick("")}>{groupName}</button>
+                        <span>›</span>
+                        <span>{a.label}</span>
+                      </nav>
+                    ) : (
+                      (group || a) && (
+                        <button
+                          className="mb-2"
+                          onClick={() => (group ? nav(page) : pick(""))}
+                        >
+                          ← Back to {pages[page].toLowerCase()}
+                        </button>
+                      )
+                    )}
+                    <h1>{a?.label || (group ? groupName : pages[page])}</h1>
+                    {a ? (
+                      <div className="row justify-start">
+                        <small>
+                          {[
+                            machineType(a.profile),
+                            a.machine !== a.label ? a.machine : "",
+                            a.make,
+                            a.model,
+                            a.serial,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                        {admin && companyLink(a.lease.customer)}
+                      </div>
+                    ) : (
                       <small>
-                        {[
-                          machineType(a.profile),
-                          a.machine !== a.label ? a.machine : "",
-                          a.make,
-                          a.model,
-                          a.serial,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
-                      {admin && companyLink(a.lease.customer)}
-                    </div>
-                  ) : (
-                    <small>
-                      {group
-                        ? company(group)?.email
-                        : page === 0
-                          ? admin
-                            ? "Across all customer accounts"
-                            : "Your assigned equipment"
+                        {group
+                          ? company(group)?.email
                           : maintenance
                             ? "Select a customer, then choose a machine."
                             : ""}
-                    </small>
+                      </small>
+                    )}
+                  </div>
+                  {admin && a && !maintenance && (
+                    <button className="primary" onClick={() => maintain(a)}>
+                      Open maintenance
+                    </button>
+                  )}
+                  {admin && group && !a && page === 1 && (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        nav(6);
+                        scope(group);
+                      }}
+                    >
+                      Maintenance
+                    </button>
+                  )}
+                  {admin &&
+                    group &&
+                    !a &&
+                    page === 1 &&
+                    company(group)?.role === "customer" && (
+                      <AssignMany
+                        key={group}
+                        customer={company(group)!}
+                        assets={data.assets}
+                        api={api}
+                        refresh={refresh}
+                      />
+                    )}
+                  {page === 4 && (
+                    <button onClick={() => nav(10)}>← Equipment</button>
                   )}
                 </div>
-                {admin && a && !maintenance && (
-                  <button className="primary" onClick={() => maintain(a)}>
-                    Open maintenance
-                  </button>
-                )}
-                {admin && group && !a && page === 1 && (
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      nav(6);
-                      scope(group);
-                    }}
-                  >
-                    Maintenance
-                  </button>
-                )}
-                {page === 0 && (
-                  <button className="primary" onClick={() => nav(10)}>
-                    View equipment →
-                  </button>
-                )}
-                {page === 4 && (
-                  <button onClick={() => nav(10)}>← Equipment</button>
-                )}
-              </div>
+              )}
               {data.role === "admin" &&
                 screen(15, <LifeLab api={api} assets={data.assets} />)}
               {!developer && screen(14, <Applications data={data} api={api} />)}

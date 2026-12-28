@@ -50,13 +50,30 @@ export function TypeTabs({
   selected: string;
   set: (s: string) => void;
 }) {
-  const types = Array.from(new Set(assets.map((x) => x.profile))).sort();
+  const counts = new Map<string, number>();
+  for (const a of assets)
+    counts.set(a.profile, (counts.get(a.profile) || 0) + 1);
+  const types = Array.from(counts.keys()).sort();
+  if (types.length > 8)
+    return (
+      <label>
+        Equipment type
+        <select value={selected} onChange={(e) => set(e.target.value)}>
+          <option value="">All types ({assets.length})</option>
+          {types.map((t) => (
+            <option key={t} value={t}>
+              {machineType(t)} ({counts.get(t)})
+            </option>
+          ))}
+        </select>
+      </label>
+    );
   return (
     <div className="typeTabs" aria-label="Machine types">
       {["", ...types].map((k) => (
         <button key={k} aria-pressed={selected === k} onClick={() => set(k)}>
           {k ? machineType(k) : "All types"}
-          <b>{assets.filter((a) => !k || a.profile === k).length}</b>
+          <b>{k ? counts.get(k) : assets.length}</b>
         </button>
       ))}
     </div>

@@ -276,17 +276,39 @@ function Dashboard({ assets }: { assets: Asset[] }) {
     value: assets.filter((a) => a.state === s).length,
     fill: palette[i],
   }));
-  const types = Array.from(new Set(assets.map((a) => a.profile))).map(
-    (profile) => ({
-      name: machineType(profile),
-      ...Object.fromEntries(
-        states.map((s) => [
-          s,
-          assets.filter((a) => a.profile === profile && a.state === s).length,
-        ]),
-      ),
-    }),
+  const [query, search] = useState("");
+  const [offset, move] = useState(0);
+  const groups = new Map<
+    string,
+    { name: string; total: number; values: number[] }
+  >();
+  for (const a of assets) {
+    const row = groups.get(a.profile) ?? {
+      name: machineType(a.profile),
+      total: 0,
+      values: states.map(() => 0),
+    };
+    row.total++;
+    const index = states.indexOf(a.state);
+    if (index >= 0) row.values[index]++;
+    groups.set(a.profile, row);
+  }
+  const types = Array.from(groups.values()).sort(
+    (a, b) => b.total - a.total || a.name.localeCompare(b.name),
   );
+  const filtered = types.filter((t) =>
+    t.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const start = Math.min(
+    offset,
+    Math.max(0, Math.floor((filtered.length - 1) / 6) * 6),
+  );
+  const due = new Date();
+  due.setDate(due.getDate() + 30);
+  const end = due.toISOString().slice(0, 10);
+  const now = new Date().toISOString().slice(0, 10);
+  const run = assets.reduce((n, a) => n + a.run, 0),
+    idle = assets.reduce((n, a) => n + a.idle, 0);
   return (
     <>
       <div className="fleetStats">
@@ -342,54 +364,116 @@ function Dashboard({ assets }: { assets: Asset[] }) {
             </div>
           </section>
           <section className="card">
-            <h2>Devices by equipment type</h2>
-            <ResponsiveContainer
-              width="100%"
-              height={Math.max(270, types.length * 55)}
-            >
-              <BarChart
-                layout="vertical"
-                data={types}
-                margin={{ left: 10, right: 15, top: 16 }}
-              >
-                <CartesianGrid horizontal={false} strokeDasharray="4 4" />
-                <XAxis type="number" allowDecimals={false} />
-                <YAxis width={100} type="category" dataKey="name" />
-                <Tooltip />
-                <Legend />
-                {states.map((s, i) => (
-                  <Bar
-                    key={s}
-                    name={stateName(s)}
-                    dataKey={s}
-                    stackId="status"
-                    fill={palette[i]}
-                    maxBarSize={38}
-                  />
-                ))}
-              </BarChart>
-            </ResponsiveContainer>
+            <div className="row">
+              <h2>Devices by equipment type</h2>
+              <small>{types.length} types</small>
+            </div>
+            {(types.length > 6 || query) && (
+              <input
+                type="search"
+                aria-label="Search equipment types"
+                placeholder="Search types"
+                value={query}
+                onChange={(e) => {
+                  search(e.target.value);
+                  move(0);
+                }}
+              />
+            )}
+            <div className="typeBars">
+              {!filtered.length && <p>No matching types.</p>}
+              {filtered.slice(start, start + 6).map((t, i) => {
+                const detail = states
+                  .map((s, j) => stateName(s) + ": " + t.values[j])
+                  .join(" · ");
+                return (
+                  <div
+                    key={start + i}
+                    className="typeBar"
+                    title={t.name + " · " + detail}
+                    aria-label={t.name + " · " + detail}
+                    role="img"
+                  >
+                    <span>{t.name}</span>
+                    <div
+                      style={{ width: (100 * t.total) / types[0].total + "%" }}
+                    >
+                      {t.values.map((v, j) => (
+                        <i
+                          key={j}
+                          style={{
+                            width: (100 * v) / t.total + "%",
+                            background: palette[j],
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <b>{t.total}</b>
+                  </div>
+                );
+              })}
+            </div>
+            {filtered.length > 6 && (
+              <div className="row">
+                <button disabled={!start} onClick={() => move(start - 6)}>
+                  Previous
+                </button>
+                <small>
+                  {start + 1}–{Math.min(filtered.length, start + 6)} of{" "}
+                  {filtered.length}
+                </small>
+                <button
+                  disabled={start + 6 >= filtered.length}
+                  onClick={() => move(start + 6)}
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </section>
         </div>
       )}
-      <section className="card">
-        <h2>Fleet utilization</h2>
-        <div className="row">
-          <span>Working · {hours(assets.reduce((n, x) => n + x.run, 0))}</span>
-          <span>Idle · {hours(assets.reduce((n, x) => n + x.idle, 0))}</span>
-          <strong>
-            {utilization(
-              assets.reduce((n, x) => n + x.run, 0),
-              assets.reduce((n, x) => n + x.idle, 0),
-            )}{" "}
-            utilized
-          </strong>
-        </div>
-        <p>
-          Based on recorded working and idle time. Offline devices have no fresh
-          sample in the last 20 seconds.
-        </p>
-      </section>
+      {assets.length > 0 && (
+        <section className="card">
+          <h2>Fleet insights</h2>
+          <div className="fleetInsights">
+            {[
+              [
+                "Utilization",
+                utilization(run, idle),
+                hours(run) + " working · " + hours(idle) + " idle",
+              ],
+              [
+                "Online",
+                num(
+                  (100 * (assets.length - counts[4].value)) / assets.length,
+                  "%",
+                ),
+                "Reported in the last 20 seconds",
+              ],
+              [
+                "Needs attention",
+                counts[3].value + counts[4].value,
+                "Fault or offline",
+              ],
+              [
+                "Buybacks due",
+                assets.filter((a) => a.due && a.due >= now && a.due <= end)
+                  .length,
+                "Next 30 days · " +
+                  assets.filter((a) => a.due && a.due < now).length +
+                  " overdue",
+              ],
+            ].map(([title, value, note]) => (
+              <div key={title}>
+                <small>{title}</small>
+                <strong>{value}</strong>
+                <small>{note}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 }
