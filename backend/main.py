@@ -119,6 +119,8 @@ app.include_router(identity.router)
 app.include_router(portfolio.router)
 app.include_router(applications.router)
 app.include_router(reports.router)
+from . import server_health
+app.include_router(server_health.router)
 
 @app.get("/api/portfolio")
 def dashboard(a=Depends(identity.identity)):

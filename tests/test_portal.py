@@ -218,3 +218,36 @@ def test_lease_requests(api):
     act(admin,"activate",factory="p",machine="m")
     assert item["lease"]["due"]=="2029-02-28"
     assert api.get(root,headers=customer).json()[0]["stage"]=="Lease activated"
+
+
+def test_private_server_health(api, monkeypatch, tmp_path):
+    from backend import identity
+    import os
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("AXON_OPERATOR_TENANT", "demo")
+    directory = tmp_path / ".axon-status"
+    directory.mkdir()
+    path = directory / "ai.json"
+    path.write_text(json.dumps(dict(cpu=3, cores=8, ram=2, ramTotal=23, disk=12,
+        diskTotal=57, available=43, swap=0, temp=44, rx=2, tx=1, uptime=500,
+        services=[True, False], private="hidden")))
+    url = "/api/server-health"
+    assert api.get(url).status_code == 401
+    try:
+        for role in ("admin", "developer", "customer", "financier"):
+            app.dependency_overrides[identity.identity] = lambda: ("demo", "uid", role)
+            r = api.get(url)
+            if role in ("customer","financier"):
+                assert r.status_code == 403
+            else:
+                assert r.json()[2]["sample"]["cores"] == 8 and "hidden" not in r.text
+                assert r.json()[1]["sample"] is None
+        app.dependency_overrides[identity.identity] = lambda: ("demo","uid","developer")
+        os.utime(path,(1,1))
+        assert api.get(url).json()[2]["sample"] is None
+        path.write_text("bad")
+        assert api.get(url).json()[2]["age"] is None
+        app.dependency_overrides[identity.identity] = lambda: ("other","uid","admin")
+        assert api.get(url).status_code == 403
+    finally:
+        app.dependency_overrides.pop(identity.identity, None)
