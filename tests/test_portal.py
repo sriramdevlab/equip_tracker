@@ -78,7 +78,7 @@ def test_role_lifecycle(api,monkeypatch):
     post("assets/"+path,dict(initial=100,rated=500,sensors={"pressure":8}))
     assert view(customer)[0]["health"]==100
     monkeypatch.setattr(reviews.ollama,"chat",lambda *args,**kwargs:{"content":'{"key":"life"}'})
-    assert post("reviews/"+path,{})["source"].startswith("Ollama")
+    assert post("reviews/"+path,{})["source"].startswith("Axon AI Engine")
     asset=next(x for x in view(staff) if x["machine"]=="pump1")
     assert asset["reviews"][0]["body"]["remaining"]==399.99
     post("assignments/"+path,dict(financier=users["financier"],outcome="marketplace",revision=asset["lease"]["revision"]))

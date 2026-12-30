@@ -50,7 +50,7 @@ def assess(t,device,overview):
                 selected=json.loads(response["content"])["key"]
                 if selected in facts:
                     priority=selected
-                    source="Ollama · "+ollama.MODEL
+                    source="Axon AI Engine"
         except (httpx.HTTPError,ValueError,TypeError,KeyError):
             pass
     snapshot.update(source=source,priority=facts[priority],facts=list(facts.values()),components=parts,

@@ -7,6 +7,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from ingestion.mqtt import client,connect
 import threading
 from datetime import datetime,timezone
+from .machine_summary import DEFAULT, ENGINE, summary, clean_reply
 from . import applications, store, ollama, identity, portfolio, reviews, feed, reports, intelligence, runtime
 from .identity import admin as access
 from .analytics import analyse
@@ -198,7 +199,7 @@ def change(f:Slug,m:Slug,data:Change,a=Depends(access)):
 
 @app.get("/api/ollama")
 def model_status(a=Depends(identity.staff)):
-    return ollama.status()
+    return {"model":ENGINE,"state":ollama.status()["state"]}
 
 class Question(BaseModel):
     question:str=Field(max_length=1500)
@@ -209,6 +210,11 @@ def ask(f:Slug,m:Slug,q:Question,a=Depends(identity.staff)):
     if not device or store.archived(a[0],f,m): raise HTTPException(404)
     data=overview(a[0],device[0]["body"])
     data.pop("history")
+    if q.question.strip() == DEFAULT:
+        return {"answer":summary(data)}
+    for field in ("run","idle"):
+        data[field+"_hours"] = round(data.pop(field)/3600, 2)
+    data.pop("lease_seconds", None)
     messages=[dict(role="system",content="Call inspect_machine before answering. Explain residual life estimates and uncertainty. Never claim to modify settings. For a requested rule change call propose_rule for human review."),dict(role="user",content=q.question)]
     tools=[dict(type="function",function=dict(name=name,description=desc,parameters=params)) for name,desc,params in [
         ("inspect_machine","Read current condition, alerts and remaining hours",{"type":"object","properties":{}}),
@@ -216,6 +222,7 @@ def ask(f:Slug,m:Slug,q:Question,a=Depends(identity.staff)):
     if a[2]=="developer":
         tools=tools[:1]
         messages[0]["content"]="Read only. Use inspect_machine and explain measurements. You cannot propose or change rules."
+    messages[0]["content"] += " Identify yourself only as Axon AI Engine. Use concise plain text, no Markdown. Never infer lease terms or diagnose an alert without evidence."
     try:
         for _ in range(4):
             with httpx.Client(timeout=120) as client:
@@ -225,13 +232,13 @@ def ask(f:Slug,m:Slug,q:Question,a=Depends(identity.staff)):
                 with httpx.Client(timeout=120) as client:
                     msg=ollama.chat(client,messages)
             messages.append(msg)
-            if not msg.get("tool_calls"): return {"answer":"Ollama · "+ollama.MODEL+"\n"+msg["content"]}
+            if not msg.get("tool_calls"): return {"answer":clean_reply(msg["content"],ollama.MODEL)}
             for call in msg["tool_calls"]:
                 fn=call["function"]
                 if fn["name"]=="propose_rule" and a[2]=="admin": return {"proposal":Rule.model_validate(fn["arguments"])}
                 messages.append(dict(role="tool",content=json.dumps(data) if fn["name"]=="inspect_machine" else "Unknown tool"))
     except (httpx.HTTPError,ValueError,KeyError): pass
-    return {"answer":"Local analysis · Ollama unavailable or tool call incomplete.\n"+str(data["health"])+" health score. "+", ".join(data["alerts"])+"\n"+"\n".join(f'{r["name"]}: {r["left"]:.1f} estimated hours left' for r in data["components"])}
+    return {"answer":"Recorded data only.\n\n"+summary(data)}
 
 class LifeQuestion(Question):
     component:str=Field(min_length=1,max_length=60)

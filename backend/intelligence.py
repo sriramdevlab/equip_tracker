@@ -156,7 +156,7 @@ def extract(data: Excerpt, a=Depends(identity.admin)):
             and all(type(i) is int and 0 <= i < len(lines) for i in ids)
         ):
             return dict(
-                source="Ollama", evidence=[lines[i] for i in dict.fromkeys(ids)]
+                source="Axon AI Engine", evidence=[lines[i] for i in dict.fromkeys(ids)]
             )
     except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
         pass

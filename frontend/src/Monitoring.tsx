@@ -38,7 +38,7 @@ const pages = [
   "Machines",
   "Alerts",
   "Maintenance",
-  "AI assistant",
+  "Axon AI Engine",
   "",
   "Sensors",
 ];
@@ -141,15 +141,15 @@ export default function Monitoring({
       throw Error("API " + r.status + ": " + (await r.text()).slice(0, 240));
     return r.json();
   }
-  const [modelStatus, setModelStatus] = useState("Checking Ollama…");
+  const [modelStatus, setModelStatus] = useState("Checking Axon AI Engine…");
   useEffect(() => {
     let active = true;
     async function check() {
       try {
-        const { model, state } = await api("ollama");
-        if (active) setModelStatus("Ollama · " + model + " · " + state);
+        const { state } = await api("ollama");
+        if (active) setModelStatus("Axon AI Engine · " + state);
       } catch {
-        if (active) setModelStatus("Ollama status unavailable");
+        if (active) setModelStatus("Axon AI Engine status unavailable");
       }
     }
     check();
@@ -684,9 +684,22 @@ export default function Monitoring({
             defaultValue="Generate a health report, explain anomalies and estimate remaining component life."
           />
           <Button className="primary" disabled={busy}>
-            {busy ? "Analyzing…" : "Ask assistant"}
+            {busy ? "Analyzing…" : "Ask Axon AI Engine"}
           </Button>
-          <p className="whitespace-pre-wrap my-4">{answer}</p>
+          {answer && (
+            <div className="my-4 space-y-2 break-words" aria-live="polite">
+              {answer.split(/\r?\n/).map((raw, i) => {
+                const line = raw.replace(/^#+\s*/, "").replace(/\*\*|__|`/g, "").trim();
+                if (!line) return null;
+                if (["Summary", "Alerts", "Estimated component life"].includes(line) ||
+                    /^#{1,6} |^\*\*[^*]+\*\*:?$/.test(raw.trim()))
+                  return <h3 key={i} className="pt-3 font-semibold">{line}</h3>;
+                if (/^[-*] /.test(line))
+                  return <p key={i} className="rounded-lg bg-slate-50 p-3">{line.slice(2)}</p>;
+                return <p key={i}>{line}</p>;
+              })}
+            </div>
+          )}
         </form>
       )}
       {!readonly && draft && m && (

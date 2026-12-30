@@ -273,7 +273,7 @@ export function Reviews({ a, save }: { a: Asset; save?: Save }) {
         )}
       </div>
       <p>
-        Hourly reviews use recorded hours and component estimates. Ollama
+        Hourly reviews use recorded hours and component estimates. Axon AI Engine
         prioritizes inspection findings when available. Confirm actual condition
         before resale.
       </p>
@@ -281,7 +281,7 @@ export function Reviews({ a, save }: { a: Asset; save?: Save }) {
         <details key={id} open={i === 0} className="entry">
           <summary>
             {new Date(ts * 1000).toLocaleString()} ·{" "}
-            {num(r.remaining, " h left")} · {r.source}
+            {num(r.remaining, " h left")} · {r.source.startsWith("Ollama") ? "Axon AI Engine" : r.source}
           </summary>
           <p>
             <strong>{r.priority}</strong>

@@ -53,8 +53,8 @@ def select_facts(facts, question, required=()):
                 ordered = list(dict.fromkeys([*required, *keys]))
                 if "wear" in ordered and "projection" not in ordered:
                     ordered.append("projection")
-                return {"source":"Ollama","answer":" ".join(facts[k] for k in ordered)}
+                return {"source":"Axon AI Engine","answer":" ".join(facts[k] for k in ordered)}
     except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
         pass
-    return {"source":"Rule analysis · Ollama unavailable or response incomplete",
+    return {"source":"Axon AI Engine · Rule-based fallback",
             "answer":" ".join(facts.values())}

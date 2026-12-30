@@ -77,7 +77,7 @@ def test_projection_and_agent(monkeypatch):
         msg={"content":'["wear","projection"]'}
         return httpx.Response(200,request=httpx.Request("POST",url),json={"message":msg})
     monkeypatch.setattr("httpx.Client.post",post)
-    assert life_report(machine,rule,"Explain")["source"]=="Ollama"
+    assert life_report(machine,rule,"Explain")["source"]=="Axon AI Engine"
     assert "Bearing" in calls[-1]["messages"][0]["content"]
     assert calls[-1]["format"]["type"]=="array"
     analyse(samples[:4],[rule],{})

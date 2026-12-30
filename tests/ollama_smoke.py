@@ -20,5 +20,5 @@ with httpx.Client(base_url="http://127.0.0.1:5173/api/", timeout=260) as client:
     ]:
         result = client.post(path+route, json=body).raise_for_status().json()
         print(route, result, flush=True)
-        assert result.get("source") == "Ollama" or result.get("answer","").startswith("Ollama · ")
+        assert result.get("source") == "Axon AI Engine" or (route == "ask" and bool(result.get("answer")) and "Ollama" not in result["answer"])
     client.post("logout")

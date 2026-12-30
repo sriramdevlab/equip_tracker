@@ -226,7 +226,7 @@ function Agent({ r, ask }: { r: Rule; ask: Ask }) {
     >
       <div className="row">
         <strong className="flex gap-2">
-          <Sparkles size={18} /> Life assistant · {r.name}
+          <Sparkles size={18} /> Axon AI Engine · {r.name}
         </strong>
         <button disabled={busy} type="button" onClick={() => run("")}>
           Explain calculation

@@ -123,7 +123,7 @@ def test_answer_keeps_exposure_even_when_model_only_selects_life(api, monkeypatc
         "/api/intelligence/assess",
         json={"scenario": "degraded", "question": "What wears first and why?"},
     ).json()["answer"]
-    assert result["source"] == "Ollama"
+    assert result["source"] == "Axon AI Engine"
     assert result["answer"].count("Spindle bearing") == 1
     assert "above 5 mm/s for 100%" in result["answer"]
     assert "2.10×" in result["answer"]
