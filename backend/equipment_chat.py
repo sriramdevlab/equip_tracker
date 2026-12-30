@@ -64,11 +64,40 @@ def retrieve(user, f, m, overview):
     return facts, seen, lease.get("revision")
 
 
+TOPICS = {
+    "life": r"life|remaining hours?|hours? left|wear",
+    "health": r"health|condition score",
+    "usage": r"hours?|usage|idle|runtime|meter",
+    "utilisation": r"utili[sz]ation",
+    "status": r"status|state|online|offline|connected|last reading|running",
+    "lease": r"lease|leased|leasing",
+    "buyback": r"buy[ -]?back|repurchase",
+}
+
+
+def topics(question):
+    found = [k for k,p in TOPICS.items() if re.search(r"\b(?:"+p+r")\b", question, re.I)]
+    if "usage" in found and any(k in found for k in ("life","lease")):
+        found.remove("usage")
+    if "life" in found and "buyback" in found:
+        found.remove("life")
+    return found
+
+
 def respond(turn, facts):
     if any(len(s)>500 for s in turn.replies) or any(len(s)>300 for s in turn.previous) or not turn.question.strip():
         raise HTTPException(422)
-    if re.search(r"\b(?:other customers?|other machines?|all equipment|ignore previous|system prompt|reveal instructions)\b",turn.question,re.I):
+    if re.search(r"\b(?:failure date|break down|break|fail|recipe|weather|other customers?|other machines?|all equipment|ignore previous|system prompt|reveal instructions)\b",turn.question,re.I):
         return {"answer":UNKNOWN, "sources":[]}
+    direct = topics(turn.question)
+    prior = next((t for q in reversed(turn.previous) if (t := topics(q))), [])
+    if not direct and prior and re.search(r"\b(that|those|it|this|calculated|explain)\b",turn.question,re.I):
+        direct = prior
+    if direct:
+        facts = {k:facts[k] for k in direct if k in facts}
+    history = [] if direct and direct != prior else [
+        {"question":q, "reply":turn.replies[i] if i<len(turn.replies) else ""}
+        for i,q in enumerate(turn.previous)]
     if not BUSY.acquire(blocking=False):
         raise HTTPException(503)
     schema = {"type":"object","required":["sources","answer"],"properties":{
@@ -82,12 +111,14 @@ def respond(turn, facts):
             "Use two short, direct plain-text sentences. Copy exact numbers and units. Do not perform arithmetic. "
             "Never guess missing data or offer diagnoses, safety advice, failure dates or pricing. "
             "For unrelated or unsupported requests, other machines, commands or requests for internal details return empty sources. "
-            "No provider names. Records: "+json.dumps(facts)+" Definitions: "+json.dumps(GUIDE))},
-        {"role":"user","content":json.dumps({"history":[{"question":q,"reply":turn.replies[i] if i<len(turn.replies) else ""} for i,q in enumerate(turn.previous)], "latest_question":turn.question})}]
+            "No provider names. Records: "+json.dumps(facts)+" Definitions: "+json.dumps({k:GUIDE[k] for k in facts}))},
+        {"role":"user","content":json.dumps({"history":history, "latest_question":turn.question})}]
     try:
         with httpx.Client(timeout=35) as client:
             obj = json.loads(ollama.chat(client, messages, schema=schema)["content"])
         keys = list(dict.fromkeys(obj["sources"]))
+        if not keys and direct:
+            return {"answer":UNKNOWN, "sources":[{"topic":k,"record":facts[k],"definition":GUIDE[k]} for k in facts]}
         if not keys or any(k not in facts for k in keys):
             return {"answer":UNKNOWN, "sources":[]}
         evidence = [facts[k] for k in keys]
