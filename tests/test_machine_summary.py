@@ -30,13 +30,13 @@ def test_default_report_calls_engine_and_keeps_component_values(monkeypatch):
     monkeypatch.setattr(main, "overview", lambda *args: data.copy())
     def chat(client, messages, schema):
         assert "75 h 2 min" in messages[1]["content"] and "lease_seconds" not in messages[1]["content"]
-        return {"content": json.dumps(dict(overview="Running at 4000 RPM.",
+        return {"content": json.dumps(dict(overview="Running at 400:00 RPM. The machine is active.",
             alert_analysis="No current alerts.", next_steps="Review the bearing trend."))}
     monkeypatch.setattr(ollama, "chat", chat)
     def ask():
         return main.ask("f","m",main.Question(question=DEFAULT),("demo","id","admin"))["answer"]
     text = ask()
-    assert "Running at 4000 RPM." in text and "Review the bearing trend." in text
+    assert "400:00" not in text and "The machine is active." in text and "Review the bearing trend." in text
     assert "60.0 operating hours" in text
     data["alerts"] = ["Unusual sensor pattern"]
     text = ask()

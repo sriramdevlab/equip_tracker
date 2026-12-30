@@ -33,4 +33,4 @@ def test_change_topic_and_follow_up(monkeypatch):
     turn=chat.Conversation(question="What is my health score?",previous=["Life?"],replies=["880 h"])
     assert chat.respond(turn,facts)["answer"]=="87%"
     follow=chat.Conversation(question="How is that calculated?",previous=["Life?",turn.question])
-    assert chat.respond(follow,facts)["answer"]=="87%"
+    assert chat.respond(follow,facts)["answer"]==chat.GUIDE["health"]

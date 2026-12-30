@@ -68,7 +68,7 @@ def detailed_report(data):
     instructions = (
         "You are Axon AI Engine. Write a detailed, practical machine health report for the operator. "
         "Use two or three complete sentences per field in plain English. "
-        "In overview describe only machine activity and sensor readings with units. "
+        "Describe activity and interpret readings qualitatively. Do not repeat numbers or units in any section. "
         "Do not discuss alerts in overview. "
         f"Recorded alert count: {len(data['alerts'])}. "
         "In alert_analysis explain each recorded alert in context. A pattern alert alone cannot diagnose a fault. "
@@ -87,12 +87,14 @@ def detailed_report(data):
             raise ValueError("Incomplete report")
     except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
         return "Recorded data only.\n\n" + facts
+    # Numeric values belong to the verified record, never generated prose.
+    sections = [" ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+", section)
+                         if not re.search(r"\d", sentence)) for section in sections]
     if data["alerts"]:
         denial = re.compile(r"\b(no|not|none|without|zero|absent|never|normal|free of)\b.*\b(alerts?|anomal\w*|unusual|warnings?|issues?|abnormal\w*)\b|\b(alerts?|anomal\w*|unusual|warnings?)\b.*\b(none|absent|not detected|not triggered)\b", re.I)
         sections = [" ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+", section)
                              if not denial.search(sentence)) for section in sections]
-    if not sections[0]:
-        sections[0] = overview.split("\n", 1)[1]
+    sections[0] = (overview.split("\n", 1)[1]+"\n"+sections[0]).strip()
     if not sections[2]:
         sections[2] = "Compare readings at similar loads and check the latest service records."
     report = ["Summary\n"+sections[0]]

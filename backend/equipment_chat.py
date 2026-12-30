@@ -98,6 +98,9 @@ def respond(turn, facts):
     history = [] if direct and direct != prior else [
         {"question":q, "reply":turn.replies[i] if i<len(turn.replies) else ""}
         for i,q in enumerate(turn.previous)]
+    if direct and re.search(r"\b(calculat\w*|formula|mean|means|defined|definition|worked out)\b", turn.question, re.I):
+        return {"answer":" ".join(GUIDE[k] for k in facts),
+                "sources":[{"topic":k,"record":facts[k],"definition":GUIDE[k]} for k in facts]}
     if not BUSY.acquire(blocking=False):
         raise HTTPException(503)
     schema = {"type":"object","required":["sources","answer"],"properties":{
