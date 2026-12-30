@@ -281,7 +281,7 @@ export function Reviews({ a, save }: { a: Asset; save?: Save }) {
         <details key={id} open={i === 0} className="entry">
           <summary>
             {new Date(ts * 1000).toLocaleString()} ·{" "}
-            {num(r.remaining, " h left")} · {r.source.startsWith("Ollama") ? "Axon AI Engine" : r.source}
+            {num(r.remaining, " h left")} · {r.source === "Rules" ? "Rules" : "Axon AI Engine"}
           </summary>
           <p>
             <strong>{r.priority}</strong>

@@ -16,3 +16,30 @@ def test_report():
 
 def test_brand():
     assert clean_reply("Ollama qwen3:0.6b", "qwen3:0.6b") == "Axon AI Engine Axon AI Engine"
+
+
+def test_default_report_calls_engine_and_keeps_component_values(monkeypatch):
+    import json
+    from backend import main, ollama
+    from backend.machine_summary import DEFAULT
+    data = dict(machine="VF2", state="running", run=270137, idle=0, utilization=100,
+                metrics={"rpm":4000}, lease_seconds=0, history=[], alerts=[],
+                components=[dict(name="Bearing", left=80, projected_hours=60)])
+    monkeypatch.setattr(main.store, "read", lambda *args: [{"body":{}}])
+    monkeypatch.setattr(main.store, "archived", lambda *args: False)
+    monkeypatch.setattr(main, "overview", lambda *args: data.copy())
+    def chat(client, messages, schema):
+        assert "75 h 2 min" in messages[1]["content"] and "lease_seconds" not in messages[1]["content"]
+        return {"content": json.dumps(dict(overview="Running at 4000 RPM.",
+            alert_analysis="No current alerts.", next_steps="Review the bearing trend."))}
+    monkeypatch.setattr(ollama, "chat", chat)
+    def ask():
+        return main.ask("f","m",main.Question(question=DEFAULT),("demo","id","admin"))["answer"]
+    text = ask()
+    assert "Running at 4000 RPM." in text and "Review the bearing trend." in text
+    assert "60.0 operating hours" in text
+    data["alerts"] = ["Unusual sensor pattern"]
+    text = ask()
+    assert "No current alerts" not in text and "Unusual sensor pattern" in text and "Sensor readings" in text
+    monkeypatch.setattr(ollama, "chat", lambda *a, **kw: {"content":"{"})
+    assert ask().startswith("Recorded data only.")

@@ -7,7 +7,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from ingestion.mqtt import client,connect
 import threading
 from datetime import datetime,timezone
-from .machine_summary import DEFAULT, ENGINE, summary, clean_reply
+from .machine_summary import DEFAULT, ENGINE, summary, clean_reply, detailed_report
 from . import applications, store, ollama, identity, portfolio, reviews, feed, reports, intelligence, runtime
 from .identity import admin as access
 from .analytics import analyse
@@ -197,7 +197,8 @@ def change(f:Slug,m:Slug,data:Change,a=Depends(access)):
     store.put(a[0],f,m,data.kind,dict(**body,actor=a[1]),id=str(time.time_ns()))
     return {"ok":True}
 
-@app.get("/api/ollama")
+@app.get("/api/ollama", include_in_schema=False)
+@app.get("/api/engine/status")
 def model_status(a=Depends(identity.staff)):
     return {"model":ENGINE,"state":ollama.status()["state"]}
 
@@ -211,7 +212,7 @@ def ask(f:Slug,m:Slug,q:Question,a=Depends(identity.staff)):
     data=overview(a[0],device[0]["body"])
     data.pop("history")
     if q.question.strip() == DEFAULT:
-        return {"answer":summary(data)}
+        return {"answer":detailed_report(data)}
     for field in ("run","idle"):
         data[field+"_hours"] = round(data.pop(field)/3600, 2)
     data.pop("lease_seconds", None)

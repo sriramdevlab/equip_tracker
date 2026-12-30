@@ -146,7 +146,7 @@ export default function Monitoring({
     let active = true;
     async function check() {
       try {
-        const { state } = await api("ollama");
+        const { state } = await api("engine/status");
         if (active) setModelStatus("Axon AI Engine · " + state);
       } catch {
         if (active) setModelStatus("Axon AI Engine status unavailable");
@@ -687,13 +687,13 @@ export default function Monitoring({
             {busy ? "Analyzing…" : "Ask Axon AI Engine"}
           </Button>
           {answer && (
-            <div className="my-4 space-y-2 break-words" aria-live="polite">
+            <div className="my-4 space-y-2 break-words leading-relaxed" aria-live="polite">
               {answer.split(/\r?\n/).map((raw, i) => {
                 const line = raw.replace(/^#+\s*/, "").replace(/\*\*|__|`/g, "").trim();
                 if (!line) return null;
-                if (["Summary", "Alerts", "Estimated component life"].includes(line) ||
+                if (["Summary", "Alerts", "Estimated component life", "Recommended checks", "Sensor readings", "Last recorded readings"].includes(line) ||
                     /^#{1,6} |^\*\*[^*]+\*\*:?$/.test(raw.trim()))
-                  return <h3 key={i} className="pt-3 font-semibold">{line}</h3>;
+                  return <h3 key={i} className="border-t pt-3 font-semibold">{line}</h3>;
                 if (/^[-*] /.test(line))
                   return <p key={i} className="rounded-lg bg-slate-50 p-3">{line.slice(2)}</p>;
                 return <p key={i}>{line}</p>;
