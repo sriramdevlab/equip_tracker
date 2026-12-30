@@ -21,10 +21,13 @@ export function client(token: string, expired: () => void): RequestApi {
     if (response.status === 401 && token) expired();
     const result = await response.json();
     if (!response.ok)
-      throw Error(
-        Array.isArray(result.detail)
-          ? result.detail.map((e: any) => e.msg).join(", ")
-          : result.detail || "Request failed",
+      throw Object.assign(
+        Error(
+          Array.isArray(result.detail)
+            ? result.detail.map((e: any) => e.msg).join(", ")
+            : result.detail || "Request failed",
+        ),
+        { status: response.status },
       );
     return result;
   };

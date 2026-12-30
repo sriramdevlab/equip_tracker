@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Asset } from "./api";
+import type { Asset, RequestApi } from "./api";
 
 const prompts = [
   "How much life is left?",
@@ -130,65 +130,147 @@ export function answerEquipment(a: Asset, question: string) {
   return answers.join(" ") || unknown;
 }
 
-export default function EquipmentQuestions({ asset }: { asset: Asset }) {
+type Turn = {
+  question: string;
+  answer: string;
+  sources: { topic: string; record: string; definition: string }[];
+  last_seen?: number;
+  fallback?: boolean;
+};
+
+export default function EquipmentQuestions({
+  asset,
+  api,
+}: {
+  asset: Asset;
+  api: RequestApi;
+}) {
   const [input, setInput] = useState("");
-  const [question, ask] = useState("");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
+  async function ask(text: string) {
+    const question = text.trim();
+    if (!question || pending) return;
+    setPending(question);
+    setInput("");
+    setError("");
+    try {
+      const reply = await api(
+        "equipment-chat/" + asset.factory + "/" + asset.machine,
+        {
+          question,
+          previous: turns.slice(-4).map((t) => t.question),
+          replies: turns.slice(-4).map((t) => t.answer.slice(0, 500)),
+        },
+      );
+      setTurns((old) => [...old.slice(-7), { ...reply, question }]);
+    } catch (e) {
+      if ((e as { status?: number }).status === 503) {
+        setTurns((old) => [
+          ...old.slice(-7),
+          {
+            question,
+            answer: answerEquipment(asset, question),
+            sources: [],
+            last_seen: asset.last_seen,
+            fallback: true,
+          },
+        ]);
+      } else {
+        setTurns([]);
+        setError(
+          "Unable to verify this equipment. Refresh the portfolio and try again.",
+        );
+      }
+    } finally {
+      setPending("");
+    }
+  }
   return (
     <section className="card space-y-3">
-      <h2>Axon AI Engine</h2>
-      <small>Answers from the equipment record for {asset.label} only</small>
+      <div className="row">
+        <h2>Axon AI Engine</h2>
+        {!!turns.length && (
+          <button
+            type="button"
+            disabled={!!pending}
+            onClick={() => {
+              setTurns([]);
+              setInput("");
+            }}
+          >
+            Clear chat
+          </button>
+        )}
+      </div>
+      <small>
+        Equipment records for {asset.label} · Follow-ups use the last four
+        exchanges
+      </small>
       <div className="flex flex-wrap gap-2">
         {prompts.map((p) => (
           <button
-            type="button"
             key={p}
-            onClick={() => {
-              setInput(p);
-              ask(p);
-            }}
+            type="button"
+            disabled={!!pending}
+            onClick={() => ask(p)}
           >
             {p}
           </button>
         ))}
       </div>
+      <div aria-live="polite" className="space-y-3 break-words">
+        {turns.map((t, i) => (
+          <div key={i} className="border-t pt-3">
+            <strong>{t.question}</strong>
+            <p className="leading-relaxed">{t.answer}</p>
+            {!!t.sources.length && (
+              <details className="my-2">
+                <summary className="cursor-pointer">
+                  View supporting records
+                </summary>
+                {t.sources.map((s) => (
+                  <div key={s.topic} className="my-2">
+                    <strong className="capitalize">{s.topic}</strong>
+                    <p>{s.record}</p>
+                    <small>{s.definition}</small>
+                  </div>
+                ))}
+              </details>
+            )}
+            <small>
+              {t.fallback && "Basic lookup · "}Last device reading ·{" "}
+              {t.last_seen
+                ? new Date(t.last_seen * 1000).toLocaleString()
+                : "Unavailable"}
+            </small>
+          </div>
+        ))}
+        {pending && <p>Checking {asset.label}…</p>}
+        {error && <p>{error}</p>}
+      </div>
       <form
         className="flex flex-wrap gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(input.trim());
+          ask(input);
         }}
       >
         <input
           className="min-w-0 flex-1"
           aria-label="Equipment question"
           value={input}
-          onChange={(e) => {
-            setInput(e.target.value);
-            ask("");
-          }}
+          onChange={(e) => setInput(e.target.value)}
           maxLength={300}
-          placeholder="Ask about this machine…"
+          placeholder={
+            turns.length ? "Ask a follow-up…" : "Ask about this machine…"
+          }
         />
-        <button className="primary" disabled={!input.trim()}>
+        <button className="primary" disabled={!!pending || !input.trim()}>
           Ask
         </button>
       </form>
-      <div aria-live="polite">
-        {question && (
-          <>
-            <p className="leading-relaxed">
-              <strong>{asset.label} · </strong>
-              {answerEquipment(asset, question)}
-            </p>
-            <small>
-              Last device reading ·{" "}
-              {asset.last_seen
-                ? new Date(asset.last_seen * 1000).toLocaleString()
-                : "Unavailable"}
-            </small>
-          </>
-        )}
-      </div>
     </section>
   );
 }

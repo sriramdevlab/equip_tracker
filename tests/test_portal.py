@@ -77,12 +77,27 @@ def test_role_lifecycle(api,monkeypatch):
             assert api.post("/api/"+endpoint,headers=role,json={}).status_code==403
     post("assets/"+path,dict(initial=100,rated=500,sensors={"pressure":8}))
     assert view(customer)[0]["health"]==100
+    chat = "/api/equipment-chat/"+path
+    turn = dict(question="How much is left?",previous=["What is the rated life?"])
+    def answer(client,messages,schema):
+        assert "399.99 h" in messages[0]["content"]
+        assert "pressure" not in messages[0]["content"]
+        assert "rated life?" in messages[1]["content"]
+        return {"content":json.dumps(dict(sources=["life"],answer="399.99 h remain."))}
+    monkeypatch.setattr(reviews.ollama,"chat",answer)
+    assert api.post(chat,json=turn).status_code==401
+    assert api.post(chat,headers=finance,json=turn).status_code==403
+    assert api.post("/api/equipment-chat/f/pump2",headers=customer,json=turn).status_code==404
+    reply=api.post(chat,headers=customer,json=turn).json()
+    assert reply["answer"]=="399.99 h remain." and reply["sources"][0]["topic"]=="life"
+    assert api.post(chat,headers=customer,json=dict(turn,previous=["x"]*5)).status_code==422
     monkeypatch.setattr(reviews.ollama,"chat",lambda *args,**kwargs:{"content":'{"key":"life"}'})
     assert post("reviews/"+path,{})["source"].startswith("Axon AI Engine")
     asset=next(x for x in view(staff) if x["machine"]=="pump1")
     assert asset["reviews"][0]["body"]["remaining"]==399.99
     post("assignments/"+path,dict(financier=users["financier"],outcome="marketplace",revision=asset["lease"]["revision"]))
     assert view(customer)==[] and view(finance)[0]["outcome"]=="marketplace"
+    assert api.post(chat,headers=customer,json=turn).status_code==404
     assert api.post("/api/assignments/"+path,headers=staff,json={}).status_code==409
     asset=next(x for x in view(staff) if x["machine"]=="pump1")
     post("assignments/"+path,dict(outcome="sold",revision=asset["lease"]["revision"]))

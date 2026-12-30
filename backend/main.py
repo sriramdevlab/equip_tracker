@@ -120,13 +120,18 @@ app.include_router(identity.router)
 app.include_router(portfolio.router)
 app.include_router(applications.router)
 app.include_router(reports.router)
-from . import server_health
+from . import server_health, equipment_chat
 app.include_router(server_health.router)
 
 @app.get("/api/portfolio")
 def dashboard(a=Depends(identity.identity)):
     with store.read_session():
         return portfolio.portfolio(*a,overview)
+
+@app.post("/api/equipment-chat/{f}/{m}")
+def equipment_answer(f:Slug, m:Slug, turn:equipment_chat.Conversation, a=Depends(identity.identity)):
+    return equipment_chat.chat(a, f, m, turn, overview)
+
 
 @app.post("/api/reviews/{f}/{m}")
 def review(f:Slug,m:Slug,a=Depends(access)):

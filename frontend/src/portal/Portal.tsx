@@ -652,7 +652,7 @@ export default function Portal({
                       <p>Missing sensors · {a.missing.join(", ")}</p>
                     )}
                   </section>
-                  {data.role === "customer" && <EquipmentQuestions key={keyOf(a)} asset={a} />}
+                  {data.role === "customer" && <EquipmentQuestions key={keyOf(a)} asset={a} api={api} />}
                   {admin && (
                     <>
                       <div className="tabs">
