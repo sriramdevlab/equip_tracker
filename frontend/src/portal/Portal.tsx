@@ -28,6 +28,7 @@ import { Radio, Code2 } from "lucide-react";
 import UserTable from "./Users";
 import { FleetViews } from "./FleetViews";
 import { LayoutDashboard, FileChartColumn, CalendarDays } from "lucide-react";
+import EquipmentQuestions from "./EquipmentQuestions";
 import Monitoring from "../Monitoring";
 
 const pages = [
@@ -651,6 +652,7 @@ export default function Portal({
                       <p>Missing sensors · {a.missing.join(", ")}</p>
                     )}
                   </section>
+                  {data.role === "customer" && <EquipmentQuestions key={keyOf(a)} asset={a} />}
                   {admin && (
                     <>
                       <div className="tabs">
