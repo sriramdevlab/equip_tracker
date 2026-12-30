@@ -3,6 +3,15 @@ import { Server, Cpu, Radio } from "lucide-react";
 import { RequestApi } from "./api";
 
 type Snapshot = {
+  gpu?: {
+    model: string;
+    driver: string;
+    state: string;
+    total: number;
+    used: number | null;
+    usage: number | null;
+    temp: number | null;
+  } | null;
   cpu: number;
   cores: number;
   ram: number;
@@ -122,6 +131,24 @@ export default function ServerHealth({ api }: { api: RequestApi }) {
                           : s.temp.toFixed(1) + " °C")
                       }
                     />
+                    {s.gpu ? (
+                      <div>
+                        <div className="row">
+                          <b>GPU power</b>
+                          <strong>{s.gpu.state}</strong>
+                        </div>
+                        <small>{s.gpu.model} · {s.gpu.driver}</small>
+                        {s.gpu.usage != null ? (
+                          <Meter label="GPU usage" value={s.gpu.usage}
+                            detail={s.gpu.temp == null ? "Temperature unavailable" : s.gpu.temp + " °C"} />
+                        ) : (
+                          <small>Usage unavailable{s.gpu.temp != null && " · " + s.gpu.temp + " °C"}</small>
+                        )}
+                        <small>VRAM · {s.gpu.used != null ? s.gpu.used + " / " : ""}{s.gpu.total} MiB{s.gpu.used == null && " total"}</small>
+                      </div>
+                    ) : name === "ai" ? (
+                      <small>GPU status unavailable</small>
+                    ) : null}
                     <Meter
                       label="Memory"
                       value={(100 * s.ram) / s.ramTotal}

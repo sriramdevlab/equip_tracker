@@ -243,6 +243,15 @@ def test_private_server_health(api, monkeypatch, tmp_path):
                 assert r.json()[2]["sample"]["cores"] == 8 and "hidden" not in r.text
                 assert r.json()[1]["sample"] is None
         app.dependency_overrides[identity.identity] = lambda: ("demo","uid","developer")
+        sample = json.loads(path.read_text())
+        gpu = dict(model="GTX", state="suspended", driver="nouveau", total=4096)
+        for usage in (None, 0, 75, 101):
+            path.write_text(json.dumps(dict(sample, gpu=dict(gpu, usage=usage))))
+            result = api.get(url).json()[2]["sample"]["gpu"]
+            if usage == 101:
+                assert result is None
+            else:
+                assert result["usage"] == usage and result["used"] is None
         os.utime(path,(1,1))
         assert api.get(url).json()[2]["sample"] is None
         path.write_text("bad")
