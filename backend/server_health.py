@@ -66,7 +66,7 @@ def health(response: Response, user=Depends(identity.staff)):
         try:
             with (Path.home()/".axon-status"/(name+".json")).open("rb") as stream:
                 age = max(0, int(time.time()-os.fstat(stream.fileno()).st_mtime))
-                sample = Snapshot.model_validate_json(stream.read(2049))
+                sample = Snapshot.model_validate_json(stream.read(16385))
             if len(sample.services) == len(labels):
                 item.update(age=age, sample=sample.model_dump() if age < 20 else None)
         except (OSError, ValidationError):
@@ -89,7 +89,7 @@ def training_snapshot(user):
     try:
         with (Path.home()/".axon-status"/"ai.json").open("rb") as stream:
             stamp = int(os.fstat(stream.fileno()).st_mtime)
-            raw = stream.read(2049)
+            raw = stream.read(16385)
         snapshot = Snapshot.model_validate_json(raw)
         data = json.loads(raw)["training"]
         if not isinstance(data["rows"], list) or len(data["rows"]) > 16:
@@ -104,6 +104,20 @@ def training_snapshot(user):
                 raise ValueError
             runs.append(dict(id=f"{family}:{version}:{ts}", family=family, version=version,
                              ts=ts, first=first, second=second))
+        queues = data.get("queues", [])
+        if not isinstance(queues, list) or len(queues) > 32:
+            raise ValueError
+        seen = set()
+        for row in queues:
+            if not isinstance(row, list) or len(row) != 5:
+                raise ValueError
+            key, label, done, total, doi = row
+            if (not re.fullmatch(r"[a-z0-9-]{1,40}", key) or key in seen
+                    or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .(),/-]{0,95}", label)
+                    or type(done) != int or type(total) != int or not 0 <= done <= total <= 1000000
+                    or not total or not re.fullmatch(r"10\.[0-9]{4,9}/[A-Za-z0-9.-]{1,64}", doi)):
+                raise ValueError
+            seen.add(key)
         roadmap = data.get("roadmap")
         if roadmap is not None and (not isinstance(roadmap,list) or len(roadmap)!=3 or
                 any(type(v)!=int or not 0<=v<=cap for v,cap in zip(roadmap,(124,210,720)))):
@@ -130,7 +144,7 @@ def training_snapshot(user):
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, "Training telemetry unavailable")
     live = time.time()-stamp < 20
-    return dict(stamp=stamp, runs=runs, roadmap=roadmap, stress=stress, extra=extra, continuous=data.get("continuous") is True, state=data["state"] if live else "offline",
+    return dict(stamp=stamp, runs=runs, queues=queues, roadmap=roadmap, stress=stress, extra=extra, continuous=data.get("continuous") is True, state=data["state"] if live else "offline",
                 due=data["due"] if live else None, cpu=snapshot.cpu if live else None,
                 gpu=snapshot.gpu if live else None)
 

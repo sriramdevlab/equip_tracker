@@ -18,6 +18,7 @@ type Report = {
   runs: Run[];
   continuous?: boolean;
   stress?: number | null;
+  queues?: [string, string, number, number, string][];
   roadmap?: number[] | null;
   extra?: [number, number | null, number | null, number | null][];
 };
@@ -105,7 +106,7 @@ export default function Training({
         "Two models across 120 dates and three horizons (5, 15 and 30 minutes). Pressure, oil temperature and motor current are compared with the last reading.",
     },
   ];
-  const pending = report.roadmap?.some((n, i) => n < stages[i].total);
+  const pending = report.queues?.some(([, , done, limit]) => done < limit) || report.roadmap?.some((n, i) => n < stages[i].total);
   const state = offline
     ? "Offline"
     : report.state === "failed"
@@ -160,6 +161,13 @@ export default function Training({
           value={count}
           aria-label="Experiments completed"
         />
+        {report.queues?.map(([key, label, done, limit, doi]) => (
+          <div className="my-3" key={key}>
+            <strong>{label} · {done} / {limit}</strong>
+            <progress className="w-full accent-teal-600" max={limit} value={done} aria-label={label} />
+            <small>Validation only · <a className="underline" href={"https://doi.org/" + doi} target="_blank" rel="noreferrer">Dataset</a></small>
+          </div>
+        ))}
         {report.roadmap?.map((n, i) => (
           <div className="my-3" key={stages[i].label}>
             <strong>
