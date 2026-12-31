@@ -104,6 +104,18 @@ def training_snapshot(user):
                 raise ValueError
             runs.append(dict(id=f"{family}:{version}:{ts}", family=family, version=version,
                              ts=ts, first=first, second=second))
+        extra = data.get("extra", [])
+        if not isinstance(extra,list) or len(extra) not in (0,4):
+            raise ValueError
+        for i,(count,score,leaf,secondary) in enumerate(extra):
+            if type(count) != int or not 0 <= count <= 3:
+                raise ValueError
+            if count:
+                if leaf not in (2,8,16) or any(type(v) not in (float,int) or
+                        not 0 <= v <= (100 if i<3 else 1e6) for v in (score,secondary)):
+                    raise ValueError
+            elif any(v is not None for v in (score,leaf,secondary)):
+                raise ValueError
         if data["state"] not in ("active","activating","inactive","failed","deactivating"):
             raise ValueError
         if data["due"] is not None and type(data["due"]) != int:
@@ -111,7 +123,7 @@ def training_snapshot(user):
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, "Training telemetry unavailable")
     live = time.time()-stamp < 20
-    return dict(stamp=stamp, runs=runs, state=data["state"] if live else "offline",
+    return dict(stamp=stamp, runs=runs, extra=extra, continuous=data.get("continuous") is True, state=data["state"] if live else "offline",
                 due=data["due"] if live else None, cpu=snapshot.cpu if live else None,
                 gpu=snapshot.gpu if live else None)
 

@@ -16,6 +16,8 @@ type Report = {
   cpu: number | null;
   gpu: { usage: number | null; temp: number | null } | null;
   runs: Run[];
+  continuous?: boolean;
+  extra?: [number, number | null, number | null, number | null][];
 };
 const when = (ts: number) =>
   new Date(ts * 1000).toLocaleString("en-IN", {
@@ -74,19 +76,23 @@ export default function Training({
         Waiting for training telemetry. Retrying automatically.
       </section>
     );
-  const offline = report.state === "offline",
-    count = report.runs.length;
+  const offline = report.state === "offline";
+  const extra = report.extra ?? [];
+  const total = 16 + 3 * extra.length;
+  const count = report.runs.length + extra.reduce((sum, r) => sum + r[0], 0);
   const state = offline
     ? "Offline"
     : report.state === "failed"
       ? "Training failed"
-      : report.state === "activating"
-        ? "Training"
-        : count === 16
-          ? "Queue complete"
-          : report.due
-            ? "Scheduled"
-            : "Timer unavailable";
+      : count === total
+        ? "Waiting for new work"
+        : report.state === "activating"
+          ? "Training"
+          : report.continuous
+            ? "Next experiment queued"
+            : report.due
+              ? "Scheduled"
+              : "Timer unavailable";
   return (
     <div className="space-y-4">
       <section className="card">
@@ -98,13 +104,15 @@ export default function Training({
           Last report {when(report.stamp)} ·{" "}
           {offline
             ? "Showing saved results only"
-            : report.due
-              ? "Next queue check " + when(report.due)
-              : "No check scheduled"}
+            : report.continuous
+              ? "Continuous queue · Resumes from saved checkpoints after boot"
+              : report.due
+                ? "Next queue check " + when(report.due)
+                : "No check scheduled"}
         </small>
         <div className="stats">
           {[
-            ["Experiments", count + " / 16"],
+            ["Experiments", count + " / " + total],
             [
               "Approved for testing",
               report.runs.filter((r) => r.approved).length,
@@ -120,7 +128,7 @@ export default function Training({
         </div>
         <progress
           className="w-full accent-teal-600"
-          max={16}
+          max={total}
           value={count}
           aria-label="Experiments completed"
         />
@@ -205,7 +213,74 @@ export default function Training({
         })}
       </div>
       <section className="card overflow-auto">
-        <h2>Training history</h2>
+        {!!extra.length && (
+          <>
+            <h2>Additional equipment experiments</h2>
+            <p>
+              Best results so far. Each task tests three leaf sizes. These
+              experiments stay offline.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th>Completed</th>
+                  <th>Best leaf size</th>
+                  <th>Primary metric</th>
+                  <th>Secondary metric</th>
+                </tr>
+              </thead>
+              <tbody>
+                {extra.map(([n, score, leaf, other], i) => (
+                  <tr key={i}>
+                    <td>
+                      <a
+                        className="underline"
+                        target="_blank"
+                        rel="noreferrer"
+                        href={
+                          "https://doi.org/10.24432/" +
+                          (i === 3 ? "C5WC95" : "C5CW21")
+                        }
+                      >
+                        {
+                          [
+                            "Valve condition",
+                            "Cooler condition",
+                            "Accumulator pressure",
+                            "Turbine NOx",
+                          ][i]
+                        }
+                      </a>
+                    </td>
+                    <td>{n} / 3</td>
+                    <td>{leaf ?? "—"}</td>
+                    <td>
+                      {score == null
+                        ? "—"
+                        : i === 3
+                          ? score + " mg/m³ · 2014 error"
+                          : score + "% balanced accuracy"}
+                    </td>
+                    <td>
+                      {other == null
+                        ? "—"
+                        : i === 3
+                          ? other + " mg/m³ · 2015 error"
+                          : other + "% macro F1"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <small>
+              Turbine models estimate emissions from sensor readings. Lower
+              error is better. Hydraulic models classify conditions on a single
+              test rig.
+            </small>
+          </>
+        )}
+        <h2>Bearing and pump training history</h2>
         {error && <p role="alert">{error}</p>}
         <table>
           <thead>
