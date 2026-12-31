@@ -435,7 +435,7 @@ function Dashboard({ assets }: { assets: Asset[] }) {
       )}
       {assets.length > 0 && (
         <section className="card">
-          <h2>Fleet insights</h2>
+          <h2>Equipment Insights</h2>
           <div className="fleetInsights">
             {[
               [
@@ -636,6 +636,12 @@ function Monthly({
   );
   const sums = total(rows);
   const [year, mo] = month.split("-").map(Number);
+  const [yearText, editYear] = useState(() => month.slice(0, 4));
+  function selectPeriod(y: number, m: number) {
+    const yyyy = String(y).padStart(4, "0");
+    editYear(yyyy);
+    set(yyyy + "-" + String(m).padStart(2, "0"));
+  }
   const days = Array.from(
     { length: month ? new Date(year, mo, 0).getDate() : 0 },
     (_, i) => {
@@ -652,21 +658,32 @@ function Monthly({
   return (
     <section className="card overflow-auto">
       <div className="row">
-        <h2>Monthly utilization</h2>
+        <h2>Monthly utilization · {month}</h2>
         <div className="reportTools">
           {report && (
             <small>
               Updated {new Date(report.updated).toLocaleTimeString()}
             </small>
           )}
-          <input
-            type="month"
-            aria-label="Report month"
-            className="search"
-            max={currentMonth()}
-            value={month}
-            onChange={(e) => set(e.target.value)}
-          />
+          <button aria-label="Previous month" disabled={year === 1 && mo === 1}
+            onClick={() => selectPeriod(mo === 1 ? year - 1 : year, mo === 1 ? 12 : mo - 1)}>‹</button>
+          <select aria-label="Report month" value={mo}
+            onChange={(e) => selectPeriod(year, Number(e.target.value))}>
+            {["January", "February", "March", "April", "May", "June", "July",
+              "August", "September", "October", "November", "December"].map((label, i) =>
+              <option key={label} value={i+1}>{label}</option>)}
+          </select>
+          <input aria-label="Report year" inputMode="numeric" maxLength={4} size={4}
+            value={yearText} onFocus={(e) => e.target.select()}
+            onBlur={() => editYear(month.slice(0, 4))}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (!/^\d{0,4}$/.test(value)) return;
+              editYear(value);
+              if (value.length === 4 && Number(value)) selectPeriod(Number(value), mo);
+            }} />
+          <button aria-label="Next month" disabled={year === 9999 && mo === 12}
+            onClick={() => selectPeriod(mo === 12 ? year + 1 : year, mo === 12 ? 1 : mo + 1)}>›</button>
           <button
             disabled={busy || !month}
             onClick={() => {

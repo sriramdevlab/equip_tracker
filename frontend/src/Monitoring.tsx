@@ -484,7 +484,7 @@ export default function Monitoring({
       {[0, 1].includes(page) && (
         <section className="card overflow-auto">
           <div className="row">
-            <h2>Machine fleet</h2>
+            <h2>Equipment Insights</h2>
             <small>{online.length} online</small>
           </div>
           <table>

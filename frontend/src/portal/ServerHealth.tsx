@@ -18,6 +18,7 @@ type Snapshot = {
   ramTotal: number;
   disk: number;
   diskTotal: number;
+  secondary?: { total: number; used: number; available: number } | null;
   available: number;
   swap: number;
   temp: number | null;
@@ -171,6 +172,15 @@ export default function ServerHealth({ api }: { api: RequestApi }) {
                         " GiB total"
                       }
                     />
+                    {name === "ai" && (s.secondary ? (
+                      <Meter
+                        label="Secondary SSD"
+                        value={(100 * s.secondary.used) / s.secondary.total}
+                        detail={s.secondary.used.toFixed(1) + " GiB used · " +
+                          s.secondary.available.toFixed(1) + " GiB available · " +
+                          s.secondary.total.toFixed(1) + " GiB total"}
+                      />
+                    ) : <small>Secondary SSD unavailable</small>)}
                     <div className="row">
                       <span>Network</span>
                       <b>

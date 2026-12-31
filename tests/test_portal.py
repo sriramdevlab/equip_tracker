@@ -245,7 +245,7 @@ def test_private_server_health(api, monkeypatch, tmp_path):
     path = directory / "ai.json"
     path.write_text(json.dumps(dict(cpu=3, cores=8, ram=2, ramTotal=23, disk=12,
         diskTotal=57, available=43, swap=0, temp=44, rx=2, tx=1, uptime=500,
-        services=[True, False], private="hidden")))
+        secondary=dict(total=223, used=6, available=217), services=[True, False], private="hidden")))
     url = "/api/server-health"
     assert api.get(url).status_code == 401
     try:
@@ -256,6 +256,7 @@ def test_private_server_health(api, monkeypatch, tmp_path):
                 assert r.status_code == 403
             else:
                 assert r.json()[2]["sample"]["cores"] == 8 and "hidden" not in r.text
+                assert r.json()[2]["sample"]["secondary"]["available"] == 217
                 assert r.json()[1]["sample"] is None
         app.dependency_overrides[identity.identity] = lambda: ("demo","uid","developer")
         sample = json.loads(path.read_text())

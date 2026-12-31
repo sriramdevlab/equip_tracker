@@ -63,7 +63,7 @@ function App() {
         </div>
         <h1>
           Equipment leasing
-          <br /> & fleet intelligence
+          <br /> & equipment insights
         </h1>
         <p>
           Track operating hours, asset condition and buyback dates across your

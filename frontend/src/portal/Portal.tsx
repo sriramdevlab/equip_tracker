@@ -145,7 +145,7 @@ export default function Portal({
   const admin = data?.role === "admin" || developer;
   const sections: [string, number[]][] = [
     [
-      "Fleet",
+      "Equipment Insights",
       [10, ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
     ],
     ["Leasing", [...(developer ? [] : [14]), ...(admin ? [3] : [])]],

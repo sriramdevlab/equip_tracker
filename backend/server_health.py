@@ -28,7 +28,15 @@ class GPU(BaseModel):
     temp: Optional[float] = None
 
 
+class SecondaryDisk(BaseModel):
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+    total: float = Field(gt=0)
+    used: float = Field(ge=0)
+    available: float = Field(ge=0)
+
+
 class Snapshot(BaseModel):
+    secondary: Optional[SecondaryDisk] = None
     gpu: Optional[GPU] = None
     model_config = ConfigDict(strict=True, allow_inf_nan=False)
     cpu: float = Field(ge=0, le=100)
@@ -45,9 +53,9 @@ class Snapshot(BaseModel):
     uptime: int = Field(ge=0)
     services: list[bool]
 
-    @field_validator("gpu", mode="wrap")
+    @field_validator("gpu", "secondary", mode="wrap")
     @classmethod
-    def optional_gpu(cls, value, handler):
+    def optional_metric(cls, value, handler):
         try:
             return handler(value)
         except ValidationError:
