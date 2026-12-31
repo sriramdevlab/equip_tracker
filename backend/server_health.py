@@ -104,6 +104,9 @@ def training_snapshot(user):
                 raise ValueError
             runs.append(dict(id=f"{family}:{version}:{ts}", family=family, version=version,
                              ts=ts, first=first, second=second))
+        stress = data.get("stress")
+        if stress is not None and (type(stress) != int or not 0 <= stress <= 250):
+            raise ValueError
         extra = data.get("extra", [])
         if not isinstance(extra,list) or len(extra) not in (0,4):
             raise ValueError
@@ -123,7 +126,7 @@ def training_snapshot(user):
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, "Training telemetry unavailable")
     live = time.time()-stamp < 20
-    return dict(stamp=stamp, runs=runs, extra=extra, continuous=data.get("continuous") is True, state=data["state"] if live else "offline",
+    return dict(stamp=stamp, runs=runs, stress=stress, extra=extra, continuous=data.get("continuous") is True, state=data["state"] if live else "offline",
                 due=data["due"] if live else None, cpu=snapshot.cpu if live else None,
                 gpu=snapshot.gpu if live else None)
 

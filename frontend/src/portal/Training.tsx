@@ -17,6 +17,7 @@ type Report = {
   gpu: { usage: number | null; temp: number | null } | null;
   runs: Run[];
   continuous?: boolean;
+  stress?: number | null;
   extra?: [number, number | null, number | null, number | null][];
 };
 const when = (ts: number) =>
@@ -84,7 +85,7 @@ export default function Training({
     ? "Offline"
     : report.state === "failed"
       ? "Training failed"
-      : count === total
+      : count === total && (report.stress == null || report.stress === 250)
         ? "Waiting for new work"
         : report.state === "activating"
           ? "Training"
@@ -132,6 +133,13 @@ export default function Training({
           value={count}
           aria-label="Experiments completed"
         />
+        {report.stress != null && (
+          <div className="my-3">
+            <strong>Bearing validation · {report.stress} / 250</strong>
+            <progress className="w-full accent-indigo-600" max={250} value={report.stress} aria-label="Validation runs completed" />
+            <small>Two feature sets across 125 splits. Each split holds out one bearing from each operating condition.</small>
+          </div>
+        )}
         <p>
           Production chat uses Axon AI Engine. The equipment models below are
           experimental. Approval allows further testing only.
