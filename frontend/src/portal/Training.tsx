@@ -18,6 +18,7 @@ type Report = {
   runs: Run[];
   continuous?: boolean;
   stress?: number | null;
+  roadmap?: number[] | null;
   extra?: [number, number | null, number | null, number | null][];
 };
 const when = (ts: number) =>
@@ -81,11 +82,37 @@ export default function Training({
   const extra = report.extra ?? [];
   const total = 16 + 3 * extra.length;
   const count = report.runs.length + extra.reduce((sum, r) => sum + r[0], 0);
+  const stages = [
+    {
+      label: "Motor excitation current",
+      total: 124,
+      doi: "C5W32R",
+      detail:
+        "Four models tested at 31 held-out load levels. Error is measured in amperes.",
+    },
+    {
+      label: "Bearing uncertainty",
+      total: 210,
+      doi: "10.5281/zenodo.23615823",
+      detail:
+        "Two feature sets across 105 bearing pairs. One bearing sets the error range and the other checks its coverage, then they swap.",
+    },
+    {
+      label: "Air compressor forecasts",
+      total: 720,
+      doi: "C5VW3R",
+      detail:
+        "Two models across 120 dates and three horizons (5, 15 and 30 minutes). Pressure, oil temperature and motor current are compared with the last reading.",
+    },
+  ];
+  const pending = report.roadmap?.some((n, i) => n < stages[i].total);
   const state = offline
     ? "Offline"
     : report.state === "failed"
       ? "Training failed"
-      : count === total && (report.stress == null || report.stress === 250)
+      : !pending &&
+          count === total &&
+          (report.stress == null || report.stress === 250)
         ? "Waiting for new work"
         : report.state === "activating"
           ? "Training"
@@ -113,7 +140,7 @@ export default function Training({
         </small>
         <div className="stats">
           {[
-            ["Experiments", count + " / " + total],
+            ["Initial experiments", count + " / " + total],
             [
               "Approved for testing",
               report.runs.filter((r) => r.approved).length,
@@ -133,11 +160,47 @@ export default function Training({
           value={count}
           aria-label="Experiments completed"
         />
+        {report.roadmap?.map((n, i) => (
+          <div className="my-3" key={stages[i].label}>
+            <strong>
+              {stages[i].label} · {n} / {stages[i].total}
+            </strong>
+            <progress
+              className="w-full accent-teal-600"
+              max={stages[i].total}
+              value={n}
+              aria-label={stages[i].label}
+            />
+            <small>
+              {stages[i].detail}{" "}
+              <a
+                className="underline"
+                href={
+                  "https://doi.org/" +
+                  (i === 1 ? "" : "10.24432/") +
+                  stages[i].doi
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                Dataset
+              </a>
+            </small>
+          </div>
+        ))}
         {report.stress != null && (
           <div className="my-3">
             <strong>Bearing validation · {report.stress} / 250</strong>
-            <progress className="w-full accent-indigo-600" max={250} value={report.stress} aria-label="Validation runs completed" />
-            <small>Two feature sets across 125 splits. Each split holds out one bearing from each operating condition.</small>
+            <progress
+              className="w-full accent-indigo-600"
+              max={250}
+              value={report.stress}
+              aria-label="Validation runs completed"
+            />
+            <small>
+              Two feature sets across 125 splits. Each split holds out one
+              bearing from each operating condition.
+            </small>
           </div>
         )}
         <p>

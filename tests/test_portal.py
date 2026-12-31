@@ -287,7 +287,7 @@ def test_training_dashboard(api, monkeypatch, tmp_path):
     data=dict(cpu=3, cores=8, ram=2, ramTotal=23, disk=12,diskTotal=57,
               available=43, swap=0, temp=44, rx=2, tx=1, uptime=500,
               services=[True, True],private="hidden",
-              training=dict(state="inactive",due=None,continuous=True,stress=12,extra=[[0,None,None,None]]*3+[[1,4.25,8,5.1]],rows=[[1,"2",1798679450,33.74,24.62]]))
+              training=dict(state="inactive",due=None,continuous=True,stress=12,roadmap=[4,2,2],extra=[[0,None,None,None]]*3+[[1,4.25,8,5.1]],rows=[[1,"2",1798679450,33.74,24.62]]))
     path.write_text(json.dumps(data))
     url="/api/training"
     assert api.get(url).status_code==401
@@ -299,6 +299,7 @@ def test_training_dashboard(api, monkeypatch, tmp_path):
                 assert res.status_code==403
                 continue
             assert "hidden" not in res.text
+            assert res.json()["roadmap"] == [4,2,2]
             assert res.json()["stress"]==12 and res.json()["continuous"] and res.json()["extra"][3][1]==4.25
             review=dict(run=res.json()["runs"][0]["id"], approved=True)
             assert api.post(url+"/review",json=review).status_code==(200 if role=="admin" else 403)
