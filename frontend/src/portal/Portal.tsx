@@ -141,6 +141,7 @@ export default function Portal({
     toggle(false);
     show("");
   }
+  const demo = data?.role === "demo";
   const developer = data?.role === "developer";
   const admin = data?.role === "admin" || developer;
   const sections: [string, number[]][] = [
@@ -148,7 +149,7 @@ export default function Portal({
       "Equipment Insights",
       [10, ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
     ],
-    ["Leasing", [...(developer ? [] : [14]), ...(admin ? [3] : [])]],
+    ["Leasing", [...(developer || demo ? [] : [14]), ...(admin ? [3] : [])]],
     ["Reports", [11, 12]],
     ["Directory", admin ? [1, 2] : []],
     ["Admin", data?.role === "admin" ? [13, 9] : []],
@@ -248,7 +249,7 @@ export default function Portal({
     pick(keyOf(asset));
   }
   const listing = !directory && [1, 2, 3, 6].includes(page) && !a;
-  const heading = developer
+  const heading = demo ? "Axon demo" : developer
     ? "Developer · read-only portfolio"
     : admin
       ? "Axon administrator"
@@ -308,7 +309,7 @@ export default function Portal({
           {data?.role === "customer" ? (
             <button onClick={() => nav(7)}>{data.organisation?.name}</button>
           ) : (
-            data?.organisation?.name || "Axon"
+            demo ? "Simulated equipment · Read only" : data?.organisation?.name || "Axon"
           )}
           <span className="avatar">
             {data?.organisation?.name.slice(0, 1) || "A"}
@@ -402,7 +403,7 @@ export default function Portal({
               )}
               {data.role === "admin" &&
                 screen(15, <LifeLab api={api} assets={data.assets} />)}
-              {!developer && screen(14, <Applications data={data} api={api} />)}
+              {!developer && !demo && screen(14, <Applications data={data} api={api} />)}
               {notice && (
                 <button className="mb-3" onClick={() => show("")}>
                   {notice} ✓
@@ -618,9 +619,9 @@ export default function Portal({
                   <div className="stats">
                     {[
                       ["Total hours", num(a.hours)],
-                      ["This lease", num(a.lease_hours, " h")],
+                      ...(demo ? [] : [["This lease", num(a.lease_hours, " h")]]),
                       ["Device health", num(a.health, "%")],
-                      ["Residual life", num(a.remaining, " h")],
+                      ...(demo ? [] : [["Residual life", num(a.remaining, " h")]]),
                     ].map(([k, v]) => (
                       <section className="card" key={k}>
                         <small>{k}</small>
@@ -631,14 +632,14 @@ export default function Portal({
                   <section className="card">
                     <div className="row">
                       <strong>
-                        {display(a.outcome)} · {a.state}
+                        {!demo && display(a.outcome) + " · "}{a.state}
                       </strong>
                       <span>
                         Working {num(a.run / 3600, " h")} · Idle{" "}
                         {num(a.idle / 3600, " h")}
                       </span>
-                      <span>Lease start {a.start || "—"}</span>
-                      <span>Buyback {a.due || "—"}</span>
+                      {!demo && <span>Lease start {a.start || "—"}</span>}
+                      {!demo && <span>Buyback {a.due || "—"}</span>}
                       {a.at_buyback != null && (
                         <span>
                           {num(a.at_buyback, " h left at buyback")} at {a.daily}{" "}

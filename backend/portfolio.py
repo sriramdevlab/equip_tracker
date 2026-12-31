@@ -101,7 +101,41 @@ def life(asset,run,lease):
                 percent=round(100*left/rated,2) if rated else None)
 
 
+def demo_devices(t, uid):
+    # A fixed set of simulated registrations. Never opt in newly added equipment.
+    scope = (latest(t, "demo_scope", uid) or {}).get("devices", {})
+    for row in store.devices(t):
+        f, m = row["factory"], row["machine"]
+        allowed = scope.get(f + "/" + m)
+        if not allowed or allowed["device_id"] != row["body"]["device_id"]:
+            continue
+        asset = current(t, f, m, "asset")
+        if asset.get("serial") != "DEMO-" + m.upper() or allowed["profile"] != row["body"]["profile"]:
+            continue
+        yield row, allowed
+
+
+def demo_portfolio(t, uid, overview):
+    assets = []
+    for row, allowed in demo_devices(t, uid):
+        d = row["body"]
+        info = overview(t, d)
+        # Only show sensor keys defined for the simulated equipment profile.
+        from .main import profiles as sensor_profiles
+        metrics = {k: v for k, v in info["metrics"].items()
+                   if k in sensor_profiles.get(d["profile"], {}) and type(v) in (float, int)}
+        assets.append(dict(factory=row["factory"], machine=row["machine"], label=row["machine"],
+                           profile=d["profile"], make=allowed["make"], model=allowed["model"],
+                           serial="DEMO-" + row["machine"].upper(), state=info["state"],
+                           health=info["health"], run=info["run"], idle=info["idle"],
+                           hours=round(info["run"]/3600, 2), metrics=metrics,
+                           last_seen=info["history"][-1]["timestamp"] if info["history"] else None))
+    return dict(role="demo", assets=assets, organisations=[], discoveries=[], archived=[])
+
+
 def portfolio(t,uid,role,overview):
+    if role == "demo":
+        return demo_portfolio(t, uid, overview)
     staff=role in ("admin","developer")
     registered=set()
     assets=[]

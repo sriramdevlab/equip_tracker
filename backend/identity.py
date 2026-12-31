@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Annotated, Literal
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 from . import store
 
@@ -120,7 +120,7 @@ def logout(authorization: str = Header(default="")):
     return {"ok": True}
 
 
-def identity(x_tenant: Slug = Header(default="demo"), authorization: str = Header(default="")):
+def identity(request: Request, x_tenant: Slug = Header(default="demo"), authorization: str = Header(default="")):
     if not store.url:
         if x_tenant != "demo":
             raise HTTPException(403)
@@ -141,7 +141,11 @@ def identity(x_tenant: Slug = Header(default="demo"), authorization: str = Heade
         role = rows[0].get("role")
     if not enabled(x_tenant,uid,role):
         raise HTTPException(403,"Account disabled")
-    if role not in ("admin","customer","financier","developer"):
+    if role == "demo":
+        if (store.url or x_tenant != "demo" or request.method != "GET"
+                or request.url.path not in {"/api/portfolio", "/api/reports/monthly"}):
+            raise HTTPException(403)
+    elif role not in ("admin","customer","financier","developer"):
         raise HTTPException(403)
     return x_tenant, uid, role
 

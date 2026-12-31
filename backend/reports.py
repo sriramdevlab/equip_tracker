@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from . import store
 from .identity import identity
-from .portfolio import current
+from .portfolio import current, demo_devices
 
 router=APIRouter(prefix="/api/reports")
 IST=timezone(timedelta(hours=5, minutes=30))
@@ -48,7 +48,8 @@ def monthly(month:str,a=Depends(identity)):
     start,end=bounds(month)
     t,uid,role=a
     results={}
-    for device in store.devices(t):
+    devices = (row for row, _ in demo_devices(t, uid)) if role == "demo" else store.devices(t)
+    for device in devices:
         f,m=device["factory"],device["machine"]
         lease=current(t,f,m,"lease")
         lower=start

@@ -107,7 +107,7 @@ export type Data = {
     profile: string;
     first_seen: number;
   }[];
-  role: "admin" | "developer" | "customer" | "financier";
+  role: "demo" | "admin" | "developer" | "customer" | "financier";
   organisation?: Company;
   organisations: Company[];
   assets: Asset[];

@@ -315,3 +315,27 @@ def test_training_dashboard(api, monkeypatch, tmp_path):
         assert api.get(url).status_code==403
     finally:
         app.dependency_overrides.pop(identity.identity,None)
+
+
+def test_demo_scope_and_read_only(api):
+    from backend import identity
+    login=identity.Login(email="demo@example.test",password="test-only-password")
+    uid=identity.create_user("demo",login,"demo")
+    headers=sign(api,login.email)
+    for machine in ("sample","private"):
+        store.put("demo","plant",machine,"device",dict(factory="plant",machine=machine,
+                  profile="cnc",device_id="internal-"+machine),"registration")
+        store.put("demo","plant",machine,"asset",dict(serial="DEMO-"+machine.upper(),label="secret"))
+    assert api.get("/api/portfolio",headers=headers).json()["assets"]==[]
+    store.put("demo",identity.ORG,uid,"demo_scope",dict(devices={
+        "plant/sample":dict(device_id="internal-sample",profile="cnc",make="Example",model="Mill")}))
+    res=api.get("/api/portfolio",headers=headers)
+    assert [a["machine"] for a in res.json()["assets"]]==["sample"]
+    assert all(s not in res.text for s in ("internal","secret","private","lease"))
+    assert list(api.get("/api/reports/monthly?month=2026-12",headers=headers).json())==["plant/sample"]
+    for route in ("users","server-health","training","fleet"):
+        assert api.get("/api/"+route,headers=headers).status_code==403
+    for route in ("assets/plant/sample","profile","devices","applications"):
+        assert api.post("/api/"+route,json={},headers=headers).status_code==403
+    store.put("demo",identity.ORG,uid,"account_status",dict(active=False))
+    assert api.get("/api/portfolio",headers=headers).status_code==403

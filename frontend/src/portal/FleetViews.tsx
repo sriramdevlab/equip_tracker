@@ -154,7 +154,7 @@ export function FleetViews({
         </div>
         <TypeTabs assets={base} selected={type} set={select} />
       </section>
-      {page === 0 && <Dashboard assets={assets} />}
+      {page === 0 && <Dashboard assets={assets} demo={data.role === "demo"} />}
       {page === 0 && staff && !customer && (
         <CustomerSummary customers={companies} assets={assets} open={open} />
       )}
@@ -166,7 +166,7 @@ export function FleetViews({
               <tr>
                 {[
                   "Equipment ID",
-                  "Customer name",
+                  ...(data.role === "demo" ? [] : ["Customer name"]),
                   "Serial number",
                   "Make",
                   "Model",
@@ -185,7 +185,7 @@ export function FleetViews({
                     <button onClick={() => detail(a)}>{a.machine}</button>
                     <small>{a.label !== a.machine && a.label}</small>
                   </td>
-                  <td>{customerLink(a)}</td>
+                  {data.role !== "demo" && <td>{customerLink(a)}</td>}
                   <td>{a.serial || "—"}</td>
                   <td>{a.make || "—"}</td>
                   <td>{a.model || "—"}</td>
@@ -270,7 +270,7 @@ export function FleetViews({
     </>
   );
 }
-function Dashboard({ assets }: { assets: Asset[] }) {
+function Dashboard({ assets, demo }: { assets: Asset[]; demo: boolean }) {
   const counts = states.map((s, i) => ({
     state: stateName(s),
     value: assets.filter((a) => a.state === s).length,
@@ -456,7 +456,7 @@ function Dashboard({ assets }: { assets: Asset[] }) {
                 counts[3].value + counts[4].value,
                 "Fault or offline",
               ],
-              [
+              demo ? ["Equipment types", types.length, "In this selection"] : [
                 "Buybacks due",
                 assets.filter((a) => a.due && a.due >= now && a.due <= end)
                   .length,
