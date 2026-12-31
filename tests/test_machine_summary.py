@@ -43,3 +43,21 @@ def test_default_report_calls_engine_and_keeps_component_values(monkeypatch):
     assert "No current alerts" not in text and "Unusual sensor pattern" in text and "Sensor readings" in text
     monkeypatch.setattr(ollama, "chat", lambda *a, **kw: {"content":"{"})
     assert ask().startswith("Recorded data only.")
+
+
+def test_final_answer_only(monkeypatch):
+    from backend import main, equipment_chat, ollama
+    monkeypatch.setattr(main.store,"read",lambda *a:[{"body":{}}])
+    monkeypatch.setattr(main.store,"archived",lambda *a:False)
+    def ask(q):
+        return main.ask("f","m",main.Question(question=q),("demo","id","admin"))["answer"]
+    assert ask("what is your name") == "Axon AI Engine"
+    assert equipment_chat.respond(equipment_chat.Conversation(question="What's your name?"),{})["answer"] == "Axon AI Engine"
+    monkeypatch.setattr(main,"overview",lambda *a:dict(history=[],run=0,idle=0,machine="M",state="offline",metrics={},alerts=[],components=[]))
+    draft="We are given a machine snapshot and the user asks"
+    def chat(*args, **kwargs):
+        return {"content":'{"answer":"Offline."}' if kwargs.get("schema") else draft}
+    monkeypatch.setattr(ollama,"chat",chat)
+    assert ask("Machine status?") == "Offline."
+    monkeypatch.setattr(ollama,"chat",lambda *a,**kw:{"content":'{"answer":"We are given a machine snapshot"}'})
+    assert ask("Machine status?").startswith("Recorded data only.")

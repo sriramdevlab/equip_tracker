@@ -40,7 +40,25 @@ def summary(data):
     return "\n".join(lines)
 
 
+def asks_name(question):
+    return bool(re.fullmatch(
+        r"(?:hi |hello |hey )?(?:what(?: is|'s|s) your name|who are you|tell me your name|what are you called)",
+        " ".join(question.lower().replace("’", "'").replace(",", " ").split()).strip(" ?!.")
+    ))
+
+
 def clean_reply(text, model):
+    if not isinstance(text, str):
+        raise ValueError("Invalid answer")
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.I | re.S).strip()
+    if not text or re.search(
+        r"</?(?:think|analysis|reasoning)\b|\b(?:we are given|the user (?:asks|wants|is asking)|"
+        r"according to the instructions|system prompt|we (?:must|should|need to)|"
+        r"let['’]s (?:check|think|analyze)|my instructions|chain of thought|"
+        r"internal reasoning|final answer:|the instructions say)\b",
+        text, re.I
+    ):
+        raise ValueError("No final answer")
     text = text.replace(model, ENGINE)
     return re.sub(r"\b(?:ollama|qwen[\w.:-]*|llama[\w.:-]*)\b", ENGINE, text, flags=re.I)
 

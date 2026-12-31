@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from . import ollama, portfolio, store
-from .machine_summary import clean_reply
+from .machine_summary import ENGINE, asks_name, clean_reply
 
 BUSY = threading.BoundedSemaphore(2)
 UNKNOWN = "I can't verify that from this machine's records. Ask about its hours, health, status, lease or rated life."
@@ -87,6 +87,8 @@ def topics(question):
 def respond(turn, facts):
     if any(len(s)>500 for s in turn.replies) or any(len(s)>300 for s in turn.previous) or not turn.question.strip():
         raise HTTPException(422)
+    if asks_name(turn.question):
+        return {"answer":ENGINE, "sources":[]}
     if re.search(r"\b(?:failure date|break down|break|fail|recipe|weather|other customers?|other machines?|all equipment|ignore previous|system prompt|reveal instructions)\b",turn.question,re.I):
         return {"answer":UNKNOWN, "sources":[]}
     direct = topics(turn.question)

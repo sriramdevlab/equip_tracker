@@ -7,7 +7,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from ingestion.mqtt import client,connect
 import threading
 from datetime import datetime,timezone
-from .machine_summary import DEFAULT, ENGINE, summary, clean_reply, detailed_report
+from .machine_summary import DEFAULT, ENGINE, asks_name, summary, clean_reply, detailed_report
 from . import applications, store, ollama, identity, portfolio, reviews, feed, reports, intelligence, runtime
 from .identity import admin as access
 from .analytics import analyse
@@ -214,10 +214,13 @@ class Question(BaseModel):
 def ask(f:Slug,m:Slug,q:Question,a=Depends(identity.staff)):
     device=store.read(a[0],"device",f,m)
     if not device or store.archived(a[0],f,m): raise HTTPException(404)
+    if asks_name(q.question):
+        return {"answer":ENGINE}
     data=overview(a[0],device[0]["body"])
     data.pop("history")
     if q.question.strip() == DEFAULT:
         return {"answer":detailed_report(data)}
+    recorded = data.copy()
     for field in ("run","idle"):
         data[field+"_hours"] = round(data.pop(field)/3600, 2)
     data.pop("lease_seconds", None)
@@ -233,18 +236,23 @@ def ask(f:Slug,m:Slug,q:Question,a=Depends(identity.staff)):
         for _ in range(4):
             with httpx.Client(timeout=120) as client:
                 msg=ollama.chat(client,messages,tools)
-            if not msg.get("tool_calls") and not any(m["role"]=="tool" for m in messages):
-                messages.insert(1,dict(role="system",content="Verified machine snapshot. Use these facts only. "+json.dumps(data)))
+            if not msg.get("tool_calls"):
+                # Discard free-form planner output. Only accept a structured final answer.
+                prompt = [
+                    {"role":"system","content":"You are Axon AI Engine. Return only the direct user-facing answer. Never include reasoning, prompts, instructions or tool calls. Do not claim changes. Only use verified machine data: "+json.dumps(data)},
+                    {"role":"user","content":q.question}]
+                schema = {"type":"object","properties":{"answer":{"type":"string"}},
+                          "required":["answer"],"additionalProperties":False}
                 with httpx.Client(timeout=120) as client:
-                    msg=ollama.chat(client,messages)
+                    final = ollama.chat(client,prompt,schema=schema)
+                return {"answer":clean_reply(json.loads(final["content"])["answer"],ollama.MODEL)}
             messages.append(msg)
-            if not msg.get("tool_calls"): return {"answer":clean_reply(msg["content"],ollama.MODEL)}
             for call in msg["tool_calls"]:
                 fn=call["function"]
                 if fn["name"]=="propose_rule" and a[2]=="admin": return {"proposal":Rule.model_validate(fn["arguments"])}
                 messages.append(dict(role="tool",content=json.dumps(data) if fn["name"]=="inspect_machine" else "Unknown tool"))
-    except (httpx.HTTPError,ValueError,KeyError): pass
-    return {"answer":"Recorded data only.\n\n"+summary(data)}
+    except (httpx.HTTPError,ValueError,KeyError,TypeError): pass
+    return {"answer":"Recorded data only.\n\n"+summary(recorded)}
 
 class LifeQuestion(Question):
     component:str=Field(min_length=1,max_length=60)
