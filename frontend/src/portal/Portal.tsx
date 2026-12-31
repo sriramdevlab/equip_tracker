@@ -1,3 +1,4 @@
+import Training from "./Training";
 import ServerHealth from "./ServerHealth";
 import AssignMany from "./AssignMany";
 import LifeLab from "./LifeLab";
@@ -49,6 +50,7 @@ const pages = [
   "Lease requests",
   "Equipment life lab",
   "Server health",
+  "AI Intelligence",
 ];
 const icons = [
   LayoutDashboard,
@@ -68,6 +70,7 @@ const icons = [
   FileChartColumn,
   Activity,
   Monitor,
+  FileChartColumn,
 ];
 export default function Portal({
   token,
@@ -149,7 +152,7 @@ export default function Portal({
     ["Reports", [11, 12]],
     ["Directory", admin ? [1, 2] : []],
     ["Admin", data?.role === "admin" ? [13, 9] : []],
-    ["Development", admin ? [16, 8] : []],
+    ["Development", admin ? [17, 16, 8] : []],
     ["Account", data?.role === "customer" ? [7] : []],
   ];
   function screen(i: number, content: React.ReactNode) {
@@ -442,6 +445,7 @@ export default function Portal({
                   save={save}
                 />
               )}
+              {admin && page === 17 && <Training api={api} admin={data.role==="admin"} />}
               {admin && page === 16 && <ServerHealth api={api} />}
               {admin && screen(8, <Diagnostics api={api} />)}
               {data.role === "admin" &&

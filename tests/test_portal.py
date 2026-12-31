@@ -275,3 +275,39 @@ def test_private_server_health(api, monkeypatch, tmp_path):
         assert api.get(url).status_code == 403
     finally:
         app.dependency_overrides.pop(identity.identity, None)
+
+
+def test_training_dashboard(api, monkeypatch, tmp_path):
+    from backend import identity
+    import os
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("AXON_OPERATOR_TENANT", "demo")
+    path = tmp_path/".axon-status"/"ai.json"
+    path.parent.mkdir()
+    data=dict(cpu=3, cores=8, ram=2, ramTotal=23, disk=12,diskTotal=57,
+              available=43, swap=0, temp=44, rx=2, tx=1, uptime=500,
+              services=[True, True],private="hidden",
+              training=dict(state="inactive",due=None,rows=[[1,"2",1798679450,33.74,24.62]]))
+    path.write_text(json.dumps(data))
+    url="/api/training"
+    assert api.get(url).status_code==401
+    try:
+        for role in ["customer","financier","developer","admin"]:
+            app.dependency_overrides[identity.identity]=lambda: ("demo","uid",role)
+            res=api.get(url)
+            if role in ("customer","financier"):
+                assert res.status_code==403
+                continue
+            assert "hidden" not in res.text
+            review=dict(run=res.json()["runs"][0]["id"], approved=True)
+            assert api.post(url+"/review",json=review).status_code==(200 if role=="admin" else 403)
+        assert api.get(url).json()["runs"][0]["approved"]
+        os.utime(path,(1,1))
+        assert api.get(url).json()["cpu"] is None
+        assert api.post(url+"/review",json=review).status_code==409
+        path.write_text("{}")
+        assert api.get(url).status_code==503
+        app.dependency_overrides[identity.identity]=lambda: ("other","uid","admin")
+        assert api.get(url).status_code==403
+    finally:
+        app.dependency_overrides.pop(identity.identity,None)
