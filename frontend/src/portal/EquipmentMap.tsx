@@ -1,6 +1,19 @@
 import { ProfileForm, Save } from "./Companies";
-import { useState } from "react";
-import { MapPin, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
+import {
+  MapPin,
+  Plus,
+  RotateCcw,
+  X,
+  SlidersHorizontal,
+  List,
+  Boxes,
+  Play,
+  Pause,
+  Square,
+  TriangleAlert,
+  CloudOff,
+} from "lucide-react";
 import {
   Asset,
   Data,
@@ -11,6 +24,15 @@ import {
   unassigned,
 } from "./api";
 import "./equipment-map.css";
+const IndiaBase = lazy(() => import("./IndiaBase"));
+const statuses = {
+  all: Boxes,
+  running: Play,
+  idle: Pause,
+  stopped: Square,
+  fault: TriangleAlert,
+  offline: CloudOff,
+};
 
 // Illustrative city centres only. Never infer a customer's location from their address.
 const sites: [string, number, number][] = [
@@ -210,7 +232,9 @@ export default function EquipmentMap({
     [type, setType] = useState(""),
     [query, setQuery] = useState(""),
     [focus, setFocus] = useState(""),
-    [zoom, setZoom] = useState(1);
+    [status, setStatus] = useState("all"),
+    [panel, setPanel] = useState<"filters" | "list" | null>(null),
+    [locate, setLocate] = useState("");
   const demo = data.role === "demo";
   const ds = demo
     ? dealers.map((name, i) => ({ uid: "d" + i, name }))
@@ -238,14 +262,17 @@ export default function EquipmentMap({
       a,
       id: keyOf(a),
       city,
-      x: (lon - 66) * 20,
-      y: (39 - lat) * 21,
+      latitude: lat,
+      longitude: lon,
+      source: "illustrative" as const,
+      title: [city, a.machine, a.state].join(" · "),
+      color: colors[a.state] || colors.offline,
       c,
       d,
     };
   });
   const match = (d?: string) => !dealer || dealer === (d || unassigned);
-  const filtered = rows.filter(
+  const matching = rows.filter(
     (r) =>
       match(r.d?.uid) &&
       (!customer || customer === (r.c?.uid || unassigned)) &&
@@ -255,6 +282,17 @@ export default function EquipmentMap({
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+  const filtered = matching.filter(
+    (r) => status === "all" || status === r.a.state,
+  );
+  const filterCount = [dealer, customer, type, query.trim()].filter(
+    Boolean,
+  ).length;
+  function choose(id: string) {
+    setFocus(id);
+    setPanel(null);
+    setLocate("");
+  }
   const active = filtered.find((r) => r.id === focus);
   const types = Array.from(new Set(rows.map((r) => kind(r.a.profile)))).sort();
   const direct = data.role === "admin";
@@ -264,100 +302,97 @@ export default function EquipmentMap({
     setType("");
     setQuery("");
     setFocus("");
-    setZoom(1);
+    setStatus("all");
+    setLocate("");
   };
   const heading = demo
     ? "Fictional dealers and customers"
     : data.role === "dealer"
       ? "Your customers"
       : "Dealer assignments";
-  return (
-    <div
-      className="indiaPanel"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setFocus("");
-      }}
-    >
-      <section className="card">
-        <div className="geoFilters">
-          <label>
-            Dealer
-            <select
-              value={dealer}
-              onChange={(e) => {
-                setDealer(e.target.value);
-                setCustomer("");
-                setFocus("");
-              }}
-            >
-              <option value="">All dealers</option>
-              {ds.map((d) => (
-                <option key={d.uid} value={d.uid}>
-                  {d.name}
-                </option>
-              ))}
-              {direct && <option value={unassigned}>No dealer</option>}
-            </select>
-          </label>
-          <label>
-            Customer
-            <select
-              value={customer}
-              onChange={(e) => {
-                setCustomer(e.target.value);
-                setFocus("");
-              }}
-            >
-              <option value="">All customers</option>
-              {cs
-                .filter((c) => match(c.dealer))
-                .map((c) => (
-                  <option value={c.uid} key={c.uid}>
-                    {c.name}
-                  </option>
-                ))}
-              {direct && match() && (
-                <option value={unassigned}>Unassigned equipment</option>
-              )}
-            </select>
-          </label>
-          {!directory && (
-            <>
-              <label>
-                Machine type
-                <select
-                  value={type}
-                  onChange={(e) => {
-                    setType(e.target.value);
-                    setFocus("");
-                  }}
-                >
-                  <option value="">All types</option>
-                  {types.map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Serial number
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setFocus("");
-                  }}
-                  placeholder="Serial or equipment ID"
-                />
-              </label>
-            </>
+  const filters = (
+    <div className="geoFilters">
+      <label>
+        Dealer
+        <select
+          value={dealer}
+          onChange={(e) => {
+            setDealer(e.target.value);
+            setCustomer("");
+            setFocus("");
+          }}
+        >
+          <option value="">All dealers</option>
+          {ds.map((d) => (
+            <option key={d.uid} value={d.uid}>
+              {d.name}
+            </option>
+          ))}
+          {direct && <option value={unassigned}>No dealer</option>}
+        </select>
+      </label>
+      <label>
+        Customer
+        <select
+          value={customer}
+          onChange={(e) => {
+            setCustomer(e.target.value);
+            setFocus("");
+          }}
+        >
+          <option value="">All customers</option>
+          {cs
+            .filter((c) => match(c.dealer))
+            .map((c) => (
+              <option value={c.uid} key={c.uid}>
+                {c.name}
+              </option>
+            ))}
+          {direct && match() && (
+            <option value={unassigned}>Unassigned equipment</option>
           )}
-          <button onClick={reset}>
-            <RotateCcw size={15} /> Reset
-          </button>
-        </div>
-      </section>
-      {directory ? (
+        </select>
+      </label>
+      {!directory && (
+        <>
+          <label>
+            Machine type
+            <select
+              value={type}
+              onChange={(e) => {
+                setType(e.target.value);
+                setFocus("");
+              }}
+            >
+              <option value="">All types</option>
+              {types.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Serial number
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setFocus("");
+              }}
+              placeholder="Serial or equipment ID"
+            />
+          </label>
+        </>
+      )}
+      <button onClick={reset}>
+        <RotateCcw size={15} /> Reset
+      </button>
+    </div>
+  );
+  if (directory)
+    return (
+      <div className="indiaPanel">
+        <section className="card">{filters}</section>
         <section className="card">
           <h2>{heading}</h2>
           {ds
@@ -421,171 +456,164 @@ export default function EquipmentMap({
               );
             })}
         </section>
-      ) : (
-        <>
-          <section className="card geoBody">
-            <div className="row">
-              <h2>
-                India · {filtered.length} of {rows.length} machines
-              </h2>
-              <small>Illustrative locations · No GPS tracking</small>
-            </div>
-            <div className="geoLayout">
-              <div className="geoViewport">
-                <div className="geoTools">
-                  {[1, -1].map((dir) => (
-                    <button
-                      key={dir}
-                      aria-label={dir > 0 ? "Zoom in" : "Zoom out"}
-                      disabled={dir > 0 ? zoom >= 3 : zoom <= 1}
-                      onClick={() => setZoom(zoom + dir * 0.5)}
-                    >
-                      {dir > 0 ? <Plus size={16} /> : <Minus size={16} />}
-                    </button>
-                  ))}
-                </div>
-                <div className="geoScroll">
-                  <div
-                    className="geoCanvas"
-                    style={{
-                      width: zoom * 100 + "%",
-                      height: zoom * 100 + "%",
-                    }}
-                  >
-                    <svg
-                      className="countryPlot"
-                      viewBox="0 0 660 710"
-                      aria-label="India equipment locations"
-                    >
-                      <image href="/india.svg" width="660" height="710" />
-                      <text x="70" y="495" className="seaLabel">
-                        ARABIAN SEA
-                      </text>
-                      <text x="427" y="500" className="seaLabel">
-                        BAY OF BENGAL
-                      </text>
-                      {filtered.map((r) => (
-                        <g
-                          key={r.id}
-                          role="button"
-                          tabIndex={0}
-                          className="geoMarker"
-                          transform={`translate(${r.x} ${r.y})`}
-                          aria-label={
-                            r.a.machine + " " + r.city + " " + r.a.state
-                          }
-                          onClick={() => setFocus(r.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setFocus(r.id);
-                            }
-                          }}
-                        >
-                          <title>
-                            {r.city} · {r.a.machine} · {r.a.state}
-                          </title>
-                          <circle r="14" fill="transparent" />
-                          <path
-                            d="M0 3C-4-3-11-8-11-15a11 11 0 1 1 22 0C11-8 4-3 0 3Z"
-                            fill={colors[r.a.state] || colors.offline}
-                            stroke="white"
-                            strokeWidth="2"
-                          />
-                          <circle cy="-15" r="3.6" fill="white" />
-                        </g>
-                      ))}
-                    </svg>
-                  </div>
-                </div>
-                {active && (
-                  <section
-                    className="machinePopup"
-                    role="dialog"
-                    aria-label="Machine details"
-                  >
-                    <div className="row">
-                      <b>{active.city}</b>
-                      <button
-                        aria-label="Close machine details"
-                        onClick={() => setFocus("")}
-                      >
-                        <X size={17} />
-                      </button>
-                    </div>
-                    {picture(active.a.profile)}
-                    <strong>
-                      {[active.a.make, active.a.model]
-                        .filter(Boolean)
-                        .join(" ") || kind(active.a.profile)}
-                    </strong>
-                    <small>
-                      {active.a.machine} · {active.a.serial || "No serial"}
-                    </small>
-                    <div className="geoReading">
-                      <i style={{ background: colors[active.a.state] }} />
-                      {active.a.state} · {num(active.a.health, "%")} health ·{" "}
-                      {num(active.a.hours, " h")}
-                    </div>
-                    <small>Dealer · {active.d?.name || "Unassigned"}</small>
-                    <small>Customer · {active.c?.name || "Unassigned"}</small>
-                    <button
-                      className="primary"
-                      onClick={() => detail(active.a)}
-                    >
-                      View equipment →
-                    </button>
-                  </section>
-                )}
-              </div>
-              <div className="geoList">
-                {filtered.length === 0 && (
-                  <p>No matching machines. Reset filters to see all.</p>
-                )}
-                {filtered.map((r) => (
-                  <button
-                    key={r.id}
-                    aria-pressed={r.id === focus}
-                    onClick={() => setFocus(r.id)}
-                  >
-                    <MapPin size={18} color={colors[r.a.state]} />
-                    <span>
-                      {r.city} · {r.a.state}
-                      <small>{r.a.machine}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="geoTotals">
-              {["total", ...Object.keys(colors)].map((s) => (
-                <div key={s}>
-                  <small>
-                    {colors[s] && <i style={{ background: colors[s] }} />}
-                    {s}
-                  </small>
-                  <b>
-                    {s === "total"
-                      ? filtered.length
-                      : filtered.filter((r) => r.a.state === s).length}
-                  </b>
-                </div>
+      </div>
+    );
+  return (
+    <section
+      className="indiaPanel geoViewport"
+      aria-label="India map"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") choose("");
+      }}
+    >
+      <Suspense fallback={<div className="geoLoading">Loading India map…</div>}>
+        <IndiaBase
+          points={filtered}
+          selected={focus}
+          choose={choose}
+          locate={locate}
+        />
+      </Suspense>
+      <div className="geoActions">
+        <button
+          aria-expanded={panel === "filters"}
+          onClick={() => {
+            setFocus("");
+            setPanel(panel === "filters" ? null : "filters");
+          }}
+        >
+          <SlidersHorizontal size={17} />
+          Filters{filterCount > 0 && <b>{filterCount}</b>}
+        </button>
+        <button
+          aria-expanded={panel === "list"}
+          onClick={() => {
+            setFocus("");
+            setPanel(panel === "list" ? null : "list");
+          }}
+        >
+          <List size={17} />
+          Machines <b>{filtered.length}</b>
+        </button>
+      </div>
+      {panel && (
+        <section
+          className="geoDrawer"
+          role="dialog"
+          aria-label={panel === "filters" ? "Map filters" : "Machine list"}
+        >
+          <div className="row">
+            <strong>
+              {panel === "filters" ? "Filter equipment" : "Machines"}
+            </strong>
+            <button aria-label="Close panel" onClick={() => setPanel(null)}>
+              <X size={17} />
+            </button>
+          </div>
+          {panel === "filters" ? (
+            <>
+              {filters}
+              <button className="primary" onClick={() => setPanel(null)}>
+                Show {filtered.length} machines
+              </button>
+            </>
+          ) : (
+            <div className="geoList">
+              {filtered.length === 0 && (
+                <button onClick={reset}>No matches · Reset filters</button>
+              )}
+              {filtered.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => {
+                    setFocus(r.id);
+                    setLocate(r.id);
+                    setPanel(null);
+                  }}
+                >
+                  <MapPin size={18} color={r.color} />
+                  <span>
+                    {r.city} · {r.a.state}
+                    <small>{r.a.machine}</small>
+                  </span>
+                </button>
               ))}
             </div>
-            <small>
-              Boundary adapted from{" "}
-              <a
-                href="https://github.com/datameet/maps/tree/master/Country"
-                target="_blank"
-                rel="noreferrer"
-              >
-                DataMeet India (CC0)
-              </a>{" "}
-              · Machine illustrations are representative.
-            </small>
-          </section>
-        </>
+          )}
+        </section>
       )}
-    </div>
+      {active && (
+        <section
+          className="machinePopup"
+          role="dialog"
+          aria-label="Machine details"
+        >
+          <div className="row">
+            <b>{active.city}</b>
+            <button
+              aria-label="Close machine details"
+              onClick={() => setFocus("")}
+            >
+              <X size={17} />
+            </button>
+          </div>
+          {picture(active.a.profile)}
+          <small>Illustrative location · Representative image</small>
+          <strong>
+            {[active.a.make, active.a.model].filter(Boolean).join(" ") ||
+              kind(active.a.profile)}
+          </strong>
+          <small>
+            {active.a.machine} · {active.a.serial || "No serial"}
+          </small>
+          <div className="geoReading">
+            <i style={{ background: colors[active.a.state] }} />
+            {active.a.state} · {num(active.a.health, "%")} health ·{" "}
+            {num(active.a.hours, " h")}
+          </div>
+          <small>Dealer · {active.d?.name || "Unassigned"}</small>
+          <small>Customer · {active.c?.name || "Unassigned"}</small>
+          <button className="primary" onClick={() => detail(active.a)}>
+            View equipment →
+          </button>
+        </section>
+      )}
+
+      <div
+        className="geoTotals"
+        role="group"
+        aria-label="Filter by machine status"
+      >
+        {Object.entries(statuses).map(([key, Icon]) => {
+          const count =
+            key === "all"
+              ? matching.length
+              : matching.filter((r) => r.a.state === key).length;
+          return (
+            <button
+              key={key}
+              aria-pressed={status === key}
+              aria-label={key + " " + count}
+              onClick={() => {
+                setStatus(status === key ? "all" : key);
+                choose("");
+              }}
+            >
+              <Icon size={18} />
+              <b style={{ background: colors[key] || "#10594f" }}>{count}</b>
+              {key}
+            </button>
+          );
+        })}
+      </div>
+      {!filtered.length && !panel && (
+        <button className="geoEmpty" onClick={reset}>
+          No machines match · Reset filters
+        </button>
+      )}
+      <div className="geoCaption">
+        India · {filtered.length} of {rows.length} machines · Sample locations
+      </div>
+    </section>
   );
 }

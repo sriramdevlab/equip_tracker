@@ -270,7 +270,7 @@ export default function Portal({
     show("");
   }
   return (
-    <div className={page === 15 ? "portal labOpen" : "portal"}>
+    <div className={page === 18 && !a && canMap ? "portal mapOpen" : page === 15 ? "portal labOpen" : "portal"}>
       <aside className={menu ? "show" : ""}>
         <div className="brand">
           <Activity />
@@ -327,7 +327,7 @@ export default function Portal({
           {!data && !error && <p>Loading portfolio…</p>}
           {data && (
             <>
-              {page !== 0 && (
+              {page !== 0 && (page !== 18 || a) && (
                 <div className="row mb-5">
                   <div>
                     {group && a ? (
