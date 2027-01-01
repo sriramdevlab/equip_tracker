@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from . import store
-from .identity import identity
+from .identity import identity, dealer_customers
 from .portfolio import current, demo_devices
 
 router=APIRouter(prefix="/api/reports")
@@ -47,14 +47,18 @@ def summarize(readings,start,end):
 def monthly(month:str,a=Depends(identity)):
     start,end=bounds(month)
     t,uid,role=a
+    customers=dealer_customers(t,uid) if role=="dealer" else {}
     results={}
     devices = (row for row, _ in demo_devices(t, uid)) if role == "demo" else store.devices(t)
     for device in devices:
         f,m=device["factory"],device["machine"]
         lease=current(t,f,m,"lease")
         lower=start
-        if role in ("customer","financier"):
-            if lease.get(role)!=uid:
+        if role in ("customer","financier","dealer"):
+            if role=="dealer":
+                if lease.get("customer") not in customers:
+                    continue
+            elif lease.get(role)!=uid:
                 continue
             if lease.get("start"):
                 lower=max(start,int(datetime.fromisoformat(lease["start"]).replace(tzinfo=timezone.utc).timestamp()))

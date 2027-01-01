@@ -1,0 +1,218 @@
+.indiaPanel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.geoFilters {
+  display: flex;
+  align-items: end;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.geoFilters label {
+  flex: 1 1 155px;
+  min-width: 0;
+  color: #4c6274;
+  font-size: 13px;
+}
+.portal .geoFilters :is(select, input) {
+  display: block;
+  width: 100%;
+  margin: 6px 0 0;
+  min-height: 40px;
+  background: white;
+  border: 1px solid #cbdadf;
+  border-radius: 8px;
+  padding: 8px;
+  color: #16354b;
+}
+.geoFilters button {
+  margin-bottom: 8px;
+}
+.geoBody .row h2 {
+  margin: 0;
+}
+.geoLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(175px, 23%);
+  margin: 14px 0;
+  border: 1px solid #dae7eb;
+  border-radius: 14px;
+  overflow: hidden;
+  --height: clamp(430px, 60vh, 740px);
+}
+.geoViewport {
+  height: var(--height);
+  position: relative;
+  background:
+    radial-gradient(#cfdee6 0.8px, transparent 1px) 0 0 / 17px 17px,
+    #eff7fb;
+}
+.geoScroll {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.geoCanvas {
+  display: flex;
+  justify-content: center;
+}
+.countryPlot {
+  width: 100%;
+  height: 100%;
+}
+.seaLabel {
+  letter-spacing: 2px;
+  font-size: 12px;
+  fill: #718fa4;
+}
+.geoMarker {
+  cursor: pointer;
+  filter: drop-shadow(0 2px 2px #00284438);
+}
+.geoMarker:hover path,
+.geoMarker:focus path {
+  stroke: #182c42;
+  stroke-width: 3;
+}
+.geoTools {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  box-shadow: 0 2px 8px #0e2d531f;
+  border-radius: 9px;
+  overflow: hidden;
+  z-index: 1;
+}
+.portal .geoTools button {
+  padding: 10px;
+  background: white;
+  color: #153754;
+}
+.geoTools button:disabled {
+  opacity: 0.45;
+}
+.geoList {
+  overflow: auto;
+  height: var(--height);
+  padding: 6px;
+}
+.portal .geoList button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 8px;
+  text-align: left;
+  color: #264862;
+  font-size: 13px;
+  border-bottom: 1px solid #eaf0f2;
+  overflow-wrap: anywhere;
+}
+.geoList button:hover,
+.geoList button[aria-pressed="true"] {
+  background: #e5f5ef;
+}
+.geoList small,
+.machinePopup small {
+  display: block;
+  margin-top: 4px;
+}
+.machinePopup {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  width: min(300px, calc(100% - 24px));
+  background: white;
+  border: 1px solid #ccdfe3;
+  border-radius: 14px;
+  box-shadow: 0 14px 38px #183a562e;
+  padding: 16px;
+}
+.machinePicture {
+  width: 100%;
+  height: 90px;
+  border-radius: 8px;
+  background: #f3f7f8;
+  margin: 10px 0;
+}
+.machinePopup .primary {
+  margin-top: 12px;
+  width: 100%;
+  justify-content: center;
+}
+.geoReading {
+  font-size: 13px;
+  margin: 10px 0;
+}
+.indiaPanel i {
+  width: 10px;
+  height: 10px;
+  display: inline-block;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+.geoTotals {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 9px;
+  margin: 16px 0;
+}
+.geoTotals div {
+  background: #f5f8fa;
+  border-radius: 10px;
+  padding: 12px;
+}
+.geoTotals b {
+  display: block;
+  font-size: 22px;
+}
+.geoTotals small {
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+.geoBody a {
+  text-decoration: underline;
+}
+.dealerBlock {
+  border-top: 1px solid #dae4e8;
+  padding: 14px 0;
+}
+.dealerBlock h3 {
+  font-weight: 650;
+}
+.dealerBlock summary {
+  padding: 10px 0;
+  cursor: pointer;
+  color: #145568;
+}
+.dealerBlock button {
+  padding: 8px;
+}
+@media (max-width: 850px) {
+  .geoLayout {
+    grid-template-columns: minmax(0, 1fr);
+    --height: clamp(365px, 95vw, 560px);
+  }
+  .geoList {
+    height: 128px;
+  }
+  .geoTotals {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .geoTotals div {
+    padding: 6px;
+  }
+  .geoTotals small {
+    font-size: 11px;
+  }
+  .geoFilters label {
+    flex-basis: 125px;
+  }
+}

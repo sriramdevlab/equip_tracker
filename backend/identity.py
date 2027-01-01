@@ -4,7 +4,7 @@ import os
 import secrets
 import threading
 import time
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Optional
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
@@ -29,8 +29,12 @@ class Profile(BaseModel):
     address: str = Field(default="", max_length=300)
 
 
-class Organisation(Profile, Login):
-    role: Literal["customer", "financier"]
+class ManagedProfile(Profile):
+    dealer: Optional[Slug] = None
+
+
+class Organisation(ManagedProfile, Login):
+    role: Literal["customer", "financier", "dealer"]
 
 
 def latest(t, kind, uid):
@@ -141,8 +145,8 @@ def identity(request: Request, x_tenant: Slug = Header(default="demo"), authoriz
         role = rows[0].get("role")
     if not enabled(x_tenant,uid,role):
         raise HTTPException(403,"Account disabled")
-    if role == "demo":
-        if (store.url or x_tenant != "demo" or request.method != "GET"
+    if role in ("demo", "dealer"):
+        if ((role == "demo" and (store.url or x_tenant != "demo")) or request.method != "GET"
                 or request.url.path not in {"/api/portfolio", "/api/reports/monthly"}):
             raise HTTPException(403)
     elif role not in ("admin","customer","financier","developer"):
@@ -156,9 +160,23 @@ def admin(a=Depends(identity)):
     return a
 
 
+def check_dealer(t, role, dealer):
+    if dealer is not None and (role != "customer" or
+            (latest(t, "organisation", dealer) or {}).get("role") != "dealer"):
+        raise HTTPException(422, "Choose a dealer in this organisation")
+
+
+def dealer_customers(t, uid):
+    if (latest(t, "organisation", uid) or {}).get("role") != "dealer":
+        return {}
+    return {k: v for k, v in profiles(t).items()
+            if v.get("role") == "customer" and v.get("dealer") == uid}
+
+
 @router.post("/organisations")
 def onboard(data: Organisation, a=Depends(admin)):
     with lock:
+        check_dealer(a[0], data.role, data.dealer)
         uid = create_user(a[0], data, data.role)
         record = dict(data.model_dump(exclude={"password"}), uid=uid)
         store.put(a[0], ORG, uid, "organisation", record, str(time.time_ns()))
@@ -166,11 +184,19 @@ def onboard(data: Organisation, a=Depends(admin)):
 
 
 @router.post("/organisations/{uid}")
-def update(uid: Slug, data: Profile, a=Depends(admin)):
+def update(uid: Slug, data: ManagedProfile, a=Depends(admin)):
+    with lock:
+        return save_profile(uid, data, a)
+
+
+def save_profile(uid, data, a):
     old = latest(a[0], "organisation", uid)
     if not old:
         raise HTTPException(404)
-    record = {**old, **data.model_dump()}
+    fields = data.model_dump(exclude_unset=True)
+    if "dealer" in fields:
+        check_dealer(a[0], old["role"], fields["dealer"])
+    record = {**old, **fields}
     store.put(a[0], ORG, uid, "organisation", record, str(time.time_ns()))
     return record
 
@@ -185,7 +211,7 @@ def update_self(data: CustomerProfile, a=Depends(identity)):
     if role != "customer":
         raise HTTPException(403)
     with lock:
-        return update(uid, data, a)
+        return save_profile(uid, data, a)
 
 
 def staff(a=Depends(identity)):

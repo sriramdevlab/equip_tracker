@@ -91,7 +91,7 @@ export function FleetViews({
     .filter((a) => !type || a.profile === type)
     .sort((a, b) => a.machine.localeCompare(b.machine));
   const manage = page === 10 && data.role === "admin";
-  const customerLink = (a: Asset) =>
+  const customerLink = (a: Asset) => data.role === "dealer" ? company(a)?.name :
     company(a) ? (
       <button className="companyLink" onClick={() => open(customerOf(a))}>
         {company(a)?.name}
@@ -107,7 +107,7 @@ export function FleetViews({
     <>
       <section className="card filters">
         <div className="row">
-          {staff && (
+          {(staff || data.role==="dealer") && (
             <label>
               Customer
               <select
@@ -146,7 +146,7 @@ export function FleetViews({
               + Add equipment
             </button>
           )}
-          {customer && customer !== unassigned && (
+          {staff && customer && customer !== unassigned && (
             <button onClick={() => open(customer)}>
               View customer assets ↗
             </button>
@@ -262,7 +262,7 @@ export function FleetViews({
           scope={JSON.stringify([
             data.role,
             data.assets
-              .map((a) => [keyOf(a), a.start, a.lease?.revision])
+              .map((a) => [keyOf(a), a.start, a.lease?.customer, a.lease?.revision])
               .sort(),
           ])}
         />

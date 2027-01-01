@@ -1,3 +1,5 @@
+import EquipmentMap from "./EquipmentMap";
+import { MapPinned } from "lucide-react";
 import Training from "./Training";
 import ServerHealth from "./ServerHealth";
 import AssignMany from "./AssignMany";
@@ -51,6 +53,8 @@ const pages = [
   "Equipment life lab",
   "Server health",
   "AI Intelligence",
+  "India map",
+  "Dealers & customers",
 ];
 const icons = [
   LayoutDashboard,
@@ -71,6 +75,7 @@ const icons = [
   Activity,
   Monitor,
   FileChartColumn,
+  MapPinned, Users,
 ];
 export default function Portal({
   token,
@@ -142,16 +147,18 @@ export default function Portal({
     show("");
   }
   const demo = data?.role === "demo";
+  const dealer = data?.role === "dealer";
+  const canMap = demo || dealer || data?.role === "admin";
   const developer = data?.role === "developer";
   const admin = data?.role === "admin" || developer;
   const sections: [string, number[]][] = [
     [
       "Equipment Insights",
-      [10, ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
+      [10, ...(canMap ? [18] : []), ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
     ],
-    ["Leasing", [...(developer || demo ? [] : [14]), ...(admin ? [3] : [])]],
+    ["Leasing", [...(developer || demo || dealer ? [] : [14]), ...(admin ? [3] : [])]],
     ["Reports", [11, 12]],
-    ["Directory", admin ? [1, 2] : []],
+    ["Directory", [...(canMap ? [19] : []), ...(admin ? [1, 2] : [])]],
     ["Admin", data?.role === "admin" ? [13, 9] : []],
     ["Development", admin ? [17, 16, 8] : []],
     ["Account", data?.role === "customer" ? [7] : []],
@@ -249,7 +256,7 @@ export default function Portal({
     pick(keyOf(asset));
   }
   const listing = !directory && [1, 2, 3, 6].includes(page) && !a;
-  const heading = demo ? "Axon demo" : developer
+  const heading = dealer ? "Dealer" : demo ? "Axon demo" : developer
     ? "Developer · read-only portfolio"
     : admin
       ? "Axon administrator"
@@ -403,7 +410,7 @@ export default function Portal({
               )}
               {data.role === "admin" &&
                 screen(15, <LifeLab api={api} assets={data.assets} />)}
-              {!developer && !demo && screen(14, <Applications data={data} api={api} />)}
+              {!developer && !demo && !dealer && screen(14, <Applications data={data} api={api} />)}
               {notice && (
                 <button className="mb-3" onClick={() => show("")}>
                   {notice} ✓
@@ -426,7 +433,7 @@ export default function Portal({
               {data.role === "admin" &&
                 screen(
                   13,
-                  <UserTable api={api} nav={nav} open={openCompany} />,
+                  <UserTable save={save} companies={companies} api={api} nav={nav} open={openCompany} />,
                 )}
               {directory && admin && (
                 <Companies
@@ -445,6 +452,9 @@ export default function Portal({
                   self
                   save={save}
                 />
+              )}
+              {canMap && (page===18 || page===19) && !a && (
+                <EquipmentMap key={page} save={save} data={data} detail={detail} directory={page===19} />
               )}
               {admin && page === 17 && <Training api={api} admin={data.role==="admin"} />}
               {admin && page === 16 && <ServerHealth api={api} />}

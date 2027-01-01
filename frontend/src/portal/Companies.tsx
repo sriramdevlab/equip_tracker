@@ -8,12 +8,16 @@ export function ProfileForm({
   role,
   save,
   self = false,
+  dealers = [],
+  defaultDealer,
   close,
 }: {
   company?: Company;
   role: Company["role"];
   save: Save;
   self?: boolean;
+  dealers?: Company[];
+  defaultDealer?: string;
   close?: () => void;
 }) {
   const [busy, wait] = useState(false);
@@ -23,6 +27,7 @@ export function ProfileForm({
       onSubmit={async (e) => {
         e.preventDefault();
         const fields = Object.fromEntries(new FormData(e.currentTarget));
+        if (fields.dealer === "") fields.dealer = null;
         wait(true);
         const ok = await save(
           self
@@ -46,6 +51,22 @@ export function ProfileForm({
           defaultValue={company?.name}
         />
       </label>
+      {role === "customer" && !self && (
+        <label>
+          Dealer
+          <select
+            name="dealer"
+            defaultValue={company?.dealer || defaultDealer || ""}
+          >
+            <option value="">Direct customer (no dealer)</option>
+            {dealers.map((d) => (
+              <option key={d.uid} value={d.uid}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label>
           Contact person
@@ -155,6 +176,7 @@ export default function Companies({
   if (editing !== undefined)
     return (
       <ProfileForm
+        dealers={data.organisations.filter((c) => c.role === "dealer")}
         company={editing || undefined}
         role={role}
         save={save}
@@ -198,6 +220,12 @@ export default function Companies({
               <span>
                 <strong>{c.name}</strong>
                 <small>{c.email}</small>
+                {role === "customer" && c.company && (
+                  <small>
+                    {data.organisations.find((d) => d.uid === c.company?.dealer)
+                      ?.name || "Direct customer"}
+                  </small>
+                )}
               </span>
               <span className="types">
                 {Array.from(

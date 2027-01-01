@@ -339,3 +339,39 @@ def test_demo_scope_and_read_only(api):
         assert api.post("/api/"+route,json={},headers=headers).status_code==403
     store.put("demo",identity.ORG,uid,"account_status",dict(active=False))
     assert api.get("/api/portfolio",headers=headers).status_code==403
+
+
+def test_dealer_scope_and_reassignment(api):
+    password="test-only-password"
+    api.post("/api/setup",json=dict(email="admin@example.test",password=password)).raise_for_status()
+    admin=sign(api,"admin@example.test")
+    def create(name,role,dealer=None):
+        return api.post("/api/organisations",headers=admin,json=dict(
+            name=name,email=name+"@example.test",role=role,dealer=dealer,password=password))
+    d1,d2=[create(n,"dealer").json()["uid"] for n in ("east","west")]
+    c1,c2=[create(n,"customer",d).json()["uid"] for n,d in (("alpha",d1),("beta",d2))]
+    assert create("bad","customer",c1).status_code==422
+    for name,uid in (("a",c1),("b",c2)):
+        api.post("/api/devices",headers=admin,json=dict(factory="f",machine=name,device_id=name,profile="cnc")).raise_for_status()
+        api.post("/api/assignments/f/"+name,headers=admin,json=dict(customer=uid,start="2026-01-01",outcome="leased")).raise_for_status()
+    east=sign(api,"east@example.test")
+    west=sign(api,"west@example.test")
+    alpha=sign(api,"alpha@example.test")
+    def portfolio(h):
+        return api.get("/api/portfolio",headers=h).json()
+    def monthly(h):
+        return set(api.get("/api/reports/monthly?month=2026-05",headers=h).json())
+    assert monthly(east)==monthly(alpha)=={"f/a"}
+    assert monthly(west)=={"f/b"}
+    assert [x["uid"] for x in portfolio(east)["organisations"]]==[c1]
+    assert portfolio(east)["assets"][0]["lease"]=={"customer":c1}
+    assert not portfolio(alpha)["organisations"]
+    assert api.get("/api/users",headers=east).status_code==403
+    assert api.post("/api/profile",headers=alpha,json=dict(name="A",dealer=d2)).status_code==422
+    path="/api/organisations/"+c1
+    for h in (east,west,alpha):
+        assert api.post(path,headers=h,json=dict(name="A",dealer=d2)).status_code==403
+    api.post(path,headers=admin,json=dict(name="A",dealer=d2)).raise_for_status()
+    assert not portfolio(east)["assets"] and not monthly(east)
+    assert monthly(west)=={"f/a","f/b"} and monthly(alpha)=={"f/a"}
+    assert len(portfolio(west)["assets"])==2 and len(portfolio(alpha)["assets"])==1

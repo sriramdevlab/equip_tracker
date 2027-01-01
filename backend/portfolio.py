@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 from . import store
-from .identity import Slug, identity, admin, profiles, lock, latest
+from .identity import dealer_customers, Slug, identity, admin, profiles, lock, latest
 
 router = APIRouter(prefix="/api")
 
@@ -136,6 +136,7 @@ def demo_portfolio(t, uid, overview):
 def portfolio(t,uid,role,overview):
     if role == "demo":
         return demo_portfolio(t, uid, overview)
+    customers = dealer_customers(t,uid) if role=="dealer" else {}
     staff=role in ("admin","developer")
     registered=set()
     assets=[]
@@ -148,7 +149,10 @@ def portfolio(t,uid,role,overview):
             if role=="admin":
                 removed.append(dict(factory=f,machine=m,profile=d["body"]["profile"],revision=lease["revision"]))
             continue
-        if not staff and lease.get(role)!=uid:
+        if role=="dealer":
+            if lease.get("customer") not in customers:
+                continue
+        elif not staff and lease.get(role)!=uid:
             continue
         asset=current(t,f,m,"asset")
         for field in ("make","model","serial"):
@@ -160,6 +164,8 @@ def portfolio(t,uid,role,overview):
             start=lease.get("start"),due=lease.get("due"),outcome=lease.get("outcome","available"),
             last_seen=info["history"][-1]["timestamp"] if info["history"] else None,
             **life(asset,info["run"],lease))
+        if role=="dealer":
+            item["lease"]={"customer":lease["customer"]}
         if staff:
             item.update(config=asset,lease=lease,metrics=info["metrics"],limits=info["limits"],
                 missing=info["missing"],history=store.read(t,"lease",f,m,100),
@@ -170,7 +176,7 @@ def portfolio(t,uid,role,overview):
         discoveries=[dict(**r["body"],first_seen=r["ts"]) for r in store.records(t,"discovery")
                      if (r["factory"],r["machine"]) not in registered]
     return dict(discoveries=discoveries,archived=removed,role=role,organisation=latest(t,"organisation",uid),assets=assets,
-                organisations=list(profiles(t).values()) if staff else [])
+                organisations=list(profiles(t).values()) if staff else list(customers.values()))
 
 
 class ArchiveChange(BaseModel):

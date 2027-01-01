@@ -34,7 +34,8 @@ export function client(token: string, expired: () => void): RequestApi {
 }
 export type Company = {
   uid: string;
-  role: "customer" | "financier";
+  role: "customer" | "financier" | "dealer";
+  dealer?: string | null;
   name: string;
   email: string;
   phone: string;
@@ -107,7 +108,7 @@ export type Data = {
     profile: string;
     first_seen: number;
   }[];
-  role: "demo" | "admin" | "developer" | "customer" | "financier";
+  role: "dealer" | "demo" | "admin" | "developer" | "customer" | "financier";
   organisation?: Company;
   organisations: Company[];
   assets: Asset[];
