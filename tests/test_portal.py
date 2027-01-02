@@ -200,13 +200,31 @@ def test_lease_requests(api):
     _,other=account("stranger","customer")
     _,bank=account("other","financier")
     root="/api/applications"
-    company=dict(legal_name="Factory Ltd",entity="Limited",incorporated="2020-01-01",address="Chennai",
+    company=dict(legal_name="Factory Ltd",entity="Pvt. Ltd. / Public Ltd. / OPC",incorporated="2020-01-01",address="Chennai",
         signatory="Director",phone="9876543210",email="director@test.in",gstin="33ABCDE1234F1Z5",registration="U12345TN2020PLC123456")
     request=dict(company=company,equipment="CNC",model="ABC",supplier="Machine Co",quote_number="Q-1",
         quote_date="2025-01-01",price=250000,site="Chennai",consent=True)
-    data=dict(customer=c,request=request,quote=base64.b64encode(b"%PDF-1.4\n%%EOF").decode())
+    from backend import lease_documents as docs
+    data=dict(customer=c,request=request,files={})
+    pdf=base64.b64encode(b"%PDF-1.4\n%%EOF").decode()
+    photo=base64.b64encode(b"\xff\xd8\xfftest\xff\xd9").decode()
     assert api.post(root,headers=other,json=data).status_code==403
-    assert api.post(root,headers=customer,json=dict(data,quote="dGVzdA==")).status_code==422
+    assert api.post(root,headers=customer,json=data).status_code==422
+    def stage(kind,content=pdf,mime="application/pdf",user=customer):
+        return api.post(root+"/uploads",headers=user,json=dict(kind=kind,customer=c,content=content,mime=mime))
+    assert stage("quote",user=other).status_code==403
+    assert stage("photo").status_code==422
+    assert stage("quote","dGVzdA==").status_code==422
+    assert stage("quote",photo,"image/jpeg").status_code==422
+    for k,v in docs.checklist(company["entity"],docs.Options(),250000).items():
+        if v:
+            r=stage(k,photo,"image/jpeg") if k=="photo" else stage(k)
+            assert r.is_success,r.text
+            data["files"][k]=r.json()["ref"]
+    assert api.post(root,headers=customer,json=dict(data,options={"used":True})).status_code==422
+    assert api.post(root,headers=customer,json=dict(data,request=dict(request,price=20000001))).status_code==422
+    assert api.post(root,headers=admin,json=data).status_code==422
+    assert api.post(root,headers=customer,json=dict(data,files=dict(data["files"],pan=data["files"]["gst"]))).status_code==422
     item=api.post(root,headers=customer,json=data).json()
     path=root+"/"+item["id"]
     def act(user,action,expected=200,**kw):
@@ -218,13 +236,13 @@ def test_lease_requests(api):
     act(customer,"review",403)
     act(admin,"review")
     act(admin,"return",note="Update quote")
-    item=api.post(path+"/resubmit",headers=customer,json=dict(data,revision=item["revision"],quote="")).json()
+    item=api.post(path+"/resubmit",headers=customer,json=dict(data,revision=item["revision"])).json()
     act(admin,"review")
     act(admin,"forward",financier=f)
     for user in (other,bank):
         assert api.get(root,headers=user).json()==[]
         assert api.get(path+"/files/quote",headers=user).status_code==404
-    assert api.get(path+"/files/quote",headers=finance).json()["content"]==data["quote"]
+    assert api.get(path+"/files/quote",headers=finance).json()["content"]==pdf
     act(finance,"offer",terms=dict(monthly=6500,deposit=50000,refund=40000,conditions="Return device in agreed condition"))
     act(customer,"accept")
     act(admin,"activate",409,factory="p",machine="m")
@@ -375,3 +393,36 @@ def test_dealer_scope_and_reassignment(api):
     assert not portfolio(east)["assets"] and not monthly(east)
     assert monthly(west)=={"f/a","f/b"} and monthly(alpha)=={"f/a"}
     assert len(portfolio(west)["assets"])==2 and len(portfolio(alpha)["assets"])==1
+
+def test_document_rules():
+    from backend import lease_documents as d
+    for entity,total in zip(d.ENTITIES,[12,14,16,16]):
+        rules=d.checklist(entity,d.Options(),20000000)
+        assert sum(rules.values())==total
+        assert ("business_pan" in rules)==(entity!=d.ENTITIES[0])
+        assert "project" not in rules and "valuation" not in rules
+        assert not rules["udyam"] and not rules["debt"]
+        high=d.checklist(entity,d.Options(high=True),1)
+        assert high["project"] and high["worth"] and not high["collateral"]
+        all_flags=d.checklist(entity,d.Options(collateral=True,debt=True,used=True,msme=True),1)
+        assert all(all_flags[k] for k in ("project","worth","collateral","debt","valuation","udyam"))
+
+
+def test_upload_expiry_and_limits(api, monkeypatch):
+    from backend import lease_documents as d
+    from contextlib import closing
+    from fastapi import HTTPException
+    import base64
+    a = ("demo", "abc", "customer")
+    raw = b"%PDF-1.4\n%%EOF"
+    upload = d.Upload(kind="bank", customer="abc", mime=d.PDF, content=base64.b64encode(raw).decode())
+    monkeypatch.setattr(d, "LIMIT", len(raw)-1)
+    with pytest.raises(HTTPException):
+        d.validate(upload)
+    monkeypatch.setattr(d, "LIMIT", len(raw))
+    ref = d.stage(upload,a)["ref"]
+    with closing(d.drafts()) as db, db:
+        assert db.execute("SELECT count(*) FROM drafts WHERE ref=?", (ref,)).fetchone()[0] == 1
+        db.execute("UPDATE drafts SET created=0")
+    with closing(d.drafts()) as db:
+        assert db.execute("SELECT count(*) FROM drafts").fetchone()[0] == 0

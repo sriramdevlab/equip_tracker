@@ -1,0 +1,213 @@
+.leaseDocs {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: #19364a;
+}
+.docChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  background: #f3f7fa;
+  border-radius: 12px;
+  padding: 16px;
+}
+.applications .docToggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.portal .docToggle input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: #08746b;
+  flex: none;
+}
+.docProgress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.docProgress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: #08746b;
+}
+.docProgress span,
+.docHint,
+.docTip,
+.docFile,
+.docSlot small {
+  font-size: 13px;
+  color: #506778;
+}
+.docTip,
+.docState,
+.docFile,
+.docFile button,
+.docHelp {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.docTip {
+  align-items: flex-start;
+  line-height: 1.55;
+}
+.docTip svg {
+  flex: none;
+  margin-top: 2px;
+}
+.docSection {
+  border: 1px solid #d8e3eb;
+  border-radius: 12px;
+}
+.applications .docSection summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px;
+  margin: 0;
+  font-weight: 600;
+  list-style: none;
+}
+.docSection summary::-webkit-details-marker {
+  display: none;
+}
+.docSection summary b {
+  margin-left: auto;
+  white-space: nowrap;
+  background: #e6f6f3;
+  padding: 3px 10px;
+  border-radius: 18px;
+  font-size: 13px;
+}
+.docSection:not([open]) summary svg {
+  transform: rotate(-90deg);
+}
+.docSlot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px;
+  gap: 10px;
+  align-items: center;
+  padding: 16px;
+  border-top: 1px solid #e2eaef;
+}
+.docHint {
+  margin-top: 4px;
+}
+.docHelp {
+  display: inline-flex;
+  position: relative;
+  cursor: help;
+}
+.docHelp span {
+  display: none;
+  position: absolute;
+  bottom: 21px;
+  right: -35px;
+  background: #15344b;
+  color: white;
+  border-radius: 8px;
+  padding: 12px;
+  width: min(225px, 60vw);
+  z-index: 2;
+}
+.docHelp:is(:hover, :focus) span {
+  display: block;
+}
+.docState {
+  font-size: 12px;
+  font-weight: 600;
+  color: #65768b;
+  margin-top: 5px;
+}
+.docState.ok {
+  color: #04735e;
+}
+.docState.bad,
+.docFile em {
+  color: #af3030;
+  display: block;
+}
+.applications .docDrop {
+  position: relative;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  border: 1px dashed #80b7b2;
+  border-radius: 9px;
+  background: #f5fbfa;
+  color: #066c65;
+  font-weight: 600;
+  padding: 10px;
+  font-size: 14px;
+}
+.docDrop small {
+  width: 100%;
+  text-align: center;
+  font-weight: 400;
+}
+.portal .docDrop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+.docDrop:is(:hover, :focus-within) {
+  outline: 2px solid #08746b;
+}
+.docFile {
+  grid-column: 1/-1;
+  flex-wrap: wrap;
+  background: #f5f8fb;
+  padding: 8px;
+  border-radius: 8px;
+}
+.docFile span {
+  flex: 1;
+  min-width: 100px;
+}
+.docFile button,
+.leaseDocs dialog button {
+  padding: 6px;
+  color: #08746b;
+}
+.leaseDocs dialog {
+  margin: auto;
+  padding: 14px;
+  border-radius: 12px;
+  width: min(860px, 94vw);
+}
+.leaseDocs dialog::backdrop {
+  background: #142f46aa;
+}
+.leaseDocs dialog :is(img, iframe) {
+  width: 100%;
+  height: 72vh;
+  object-fit: contain;
+}
+.applications .primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (max-width: 760px) {
+  .docSlot {
+    grid-template-columns: 1fr;
+  }
+  .docHelp span {
+    position: fixed;
+    bottom: 15px;
+    right: 15px;
+  }
+}

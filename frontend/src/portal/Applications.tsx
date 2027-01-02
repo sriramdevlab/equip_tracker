@@ -1,3 +1,4 @@
+import LeaseDocuments, { useDocuments } from "./LeaseDocuments";
 import { useEffect, useState } from "react";
 import { Data, RequestApi, keyOf, num, today } from "./api";
 
@@ -69,44 +70,32 @@ function FieldsGrid({
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {Object.entries(labels).map(([key, label]) => (
-        <label key={key}>
-          {label}
-          {edit ? (
-            <input
-              name={key}
-              type={types[key] || "text"}
-              defaultValue={String(values[key] ?? "")}
-              required={!["gstin", "registration"].includes(key)}
-              max={types[key] === "date" ? today() : undefined}
-              min={key === "price" ? 0.01 : undefined}
-              step={key === "price" ? 0.01 : undefined}
-              placeholder={
-                key === "entity"
-                  ? "Private limited, LLP, partnership…"
-                  : undefined
-              }
-            />
-          ) : (
-            <strong className="block">
-              {key === "price"
-                ? money(Number(values[key]))
-                : String(values[key] || "—")}
-            </strong>
-          )}
-        </label>
-      ))}
+      {Object.entries(labels)
+        .filter(([key]) => !edit || key !== "entity")
+        .map(([key, label]) => (
+          <label key={key}>
+            {label}
+            {edit ? (
+              <input
+                name={key}
+                type={types[key] || "text"}
+                defaultValue={String(values[key] ?? "")}
+                required={!["gstin", "registration"].includes(key)}
+                max={types[key] === "date" ? today() : undefined}
+                min={key === "price" ? 0.01 : undefined}
+                step={key === "price" ? 0.01 : undefined}
+              />
+            ) : (
+              <strong className="block">
+                {key === "price"
+                  ? money(Number(values[key]))
+                  : String(values[key] || "—")}
+              </strong>
+            )}
+          </label>
+        ))}
     </div>
   );
-}
-async function pdf(file: File) {
-  if (!file.size) return "";
-  if (file.size > 2097152) throw Error("Each PDF must be 2 MB or smaller.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let raw = "";
-  for (let i = 0; i < bytes.length; i += 8192)
-    raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(raw);
 }
 export default function Applications({
   api,
@@ -126,6 +115,7 @@ export default function Applications({
     customerRole = data.role === "customer";
   const customers = data.organisations.filter((c) => c.role === "customer");
   const uid = admin ? customer : data.organisation?.uid || "";
+  const docs = useDocuments(api, uid, selected);
   const account = admin
     ? customers.find((c) => c.uid === uid)
     : data.organisation;
@@ -153,7 +143,11 @@ export default function Applications({
   }
   function refresh() {
     return run(async () => {
-      const rows: Application[] = await api("applications");
+      const [rows, rules] = await Promise.all([
+        api("applications"),
+        api("applications/checklist"),
+      ]);
+      docs.setRules(rules);
       set(rows);
       ready(true);
       if (selected && !rows.some((x) => x.id === selected)) pick("");
@@ -171,6 +165,7 @@ export default function Applications({
       set((rows) => [result, ...rows.filter((x) => x.id !== result.id)]);
       pick(result.id);
     }
+    if (editing) docs.reset(undefined, true);
     edit(false);
     window.scrollTo(0, 0);
   }
@@ -180,12 +175,20 @@ export default function Applications({
       const url = URL.createObjectURL(
         new Blob(
           [Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0))],
-          { type: "application/pdf" },
+          { type: result.mime || "application/pdf" },
         ),
       );
       const a = document.createElement("a");
       a.href = url;
-      a.download = kind + "-" + selected.slice(0, 8) + ".pdf";
+      a.download =
+        kind +
+        "-" +
+        selected.slice(0, 8) +
+        (result.mime === "image/png"
+          ? ".png"
+          : result.mime === "image/jpeg"
+            ? ".jpg"
+            : ".pdf");
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     });
@@ -210,6 +213,7 @@ export default function Applications({
           <button
             disabled={busy}
             onClick={() => {
+              docs.reset();
               edit(false);
               pick("");
               fail("");
@@ -230,6 +234,7 @@ export default function Applications({
             disabled={!loaded || busy}
             className="primary"
             onClick={() => {
+              docs.reset();
               choose("");
               edit(true);
             }}
@@ -242,8 +247,14 @@ export default function Applications({
       {!loaded && !error && <p>Loading requests…</p>}
       {editing ? (
         <form
+          onChange={(e) => {
+            const el = e.target;
+            if (el instanceof HTMLInputElement && el.name === "price")
+              docs.setPrice(Number(el.value));
+          }}
           onSubmit={(e) => {
             e.preventDefault();
+            if (!docs.complete || busy) return;
             const form = new FormData(e.currentTarget);
             run(async () => {
               const fields = (labels: Fields) =>
@@ -264,8 +275,8 @@ export default function Applications({
                   ...fields(equipmentFields),
                   consent: true,
                 },
-                quote: await pdf(form.get("quote") as File),
-                supporting: await pdf(form.get("supporting") as File),
+                files: docs.files,
+                options: docs.flags,
               });
             });
           }}
@@ -279,7 +290,10 @@ export default function Applications({
                   required
                   disabled={!!item}
                   value={uid}
-                  onChange={(e) => choose(e.target.value)}
+                  onChange={(e) => {
+                    docs.reset();
+                    choose(e.target.value);
+                  }}
                 >
                   <option value="">Select a customer</option>
                   {customers.map((c) => (
@@ -292,6 +306,20 @@ export default function Applications({
                   "Create a customer under Admin → Customers first."}
               </label>
             )}
+            <label>
+              Business type
+              <select
+                required
+                name="entity"
+                value={docs.entity}
+                onChange={(e) => docs.setEntity(e.target.value)}
+              >
+                <option value="">Select business type</option>
+                {docs.rules.entities.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
             <FieldsGrid
               key={uid}
               labels={companyFields}
@@ -306,6 +334,7 @@ export default function Applications({
           <section className="card">
             <h2>2 · One device and supplier quote</h2>
             <FieldsGrid
+              key={uid}
               labels={equipmentFields}
               values={item?.request || {}}
               edit
@@ -313,24 +342,7 @@ export default function Applications({
           </section>
           <section className="card">
             <h2>3 · Documents and consent</h2>
-            <p>
-              PDF only, up to 2 MB per file. Use sample documents for this demo.{" "}
-              {item && "Leave files empty to retain earlier uploads."}
-            </p>
-            <label>
-              Supplier quotation
-              <input
-                type="file"
-                name="quote"
-                required={!item}
-                accept="application/pdf"
-              />
-            </label>
-            <label>
-              Company registration, GST or supporting documents (optional
-              combined PDF)
-              <input type="file" name="supporting" accept="application/pdf" />
-            </label>
+            <LeaseDocuments docs={docs} busy={busy} />
             <p>
               Five-year lease · The NBFC will propose the rental, deposit and
               money-back amount. Any refund depends on the signed agreement and
@@ -341,12 +353,8 @@ export default function Applications({
               confirm authorization to share these details and documents with
               Axon and the selected NBFC for review.
             </label>
-            <button className="primary" disabled={busy}>
-              {busy
-                ? "Saving…"
-                : item
-                  ? "Resubmit request"
-                  : "Submit for review"}
+            <button className="primary" disabled={busy || !docs.complete}>
+              {busy ? "Saving…" : "Submit for Credit Verification"}
             </button>
           </section>
         </form>
@@ -433,6 +441,7 @@ export default function Applications({
               <button
                 className="primary"
                 onClick={() => {
+                  docs.reset(item);
                   choose(item.customer);
                   edit(true);
                 }}
@@ -452,7 +461,9 @@ export default function Applications({
             <FieldsGrid labels={equipmentFields} values={item.request} />
             {Object.keys(item.files).map((k) => (
               <button key={k} disabled={busy} onClick={() => download(k)}>
-                ↓ {k === "quote" ? "Supplier quote" : "Company documents"} (PDF)
+                ↓{" "}
+                {docs.rules.slots.find((s) => s.key === k.split("-")[0])
+                  ?.label || "Supporting documents"}
               </button>
             ))}
             <details>

@@ -1,12 +1,12 @@
 """One quoted machine per application. Store private files separately from list responses."""
-import base64
+from contextlib import closing
 import time
 import uuid
 from datetime import date
-from typing import Optional, Literal
+from typing import Optional, Literal, Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from . import identity, store, portfolio
+from . import identity, store, portfolio, lease_documents as docs
 
 router = APIRouter(prefix="/api/applications")
 ORG = identity.ORG
@@ -44,8 +44,8 @@ class Request(Input):
 class Submission(Input):
     customer: Slug
     request: Request
-    quote: str = Field(default="", max_length=2800000)
-    supporting: str = Field(default="", max_length=2800000)
+    options: docs.Options = Field(default_factory=docs.Options)
+    files: dict[Slug, Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]] = Field(default_factory=dict, max_length=80)
     revision: str = ""
 
 
@@ -111,30 +111,46 @@ def submit(data, a, item):
         raise HTTPException(409, "This application can no longer be edited")
     if max(data.request.company.incorporated, data.request.quote_date) > date.today():
         raise HTTPException(422, "Dates cannot be in the future")
-    if not data.quote and "quote" not in item["files"]:
-        raise HTTPException(422, "Attach the supplier quotation")
-    pending = {}
-    for kind in ("quote", "supporting"):
-        value = getattr(data, kind)
-        if value:
-            try:
-                raw = base64.b64decode(value, validate=True)
-            except ValueError:
-                raise HTTPException(422, "Invalid file encoding")
-            if len(raw) > 2097152 or not raw.startswith(b"%PDF-") or b"%%EOF" not in raw[-1024:]:
-                raise HTTPException(422, "Attach PDF files up to 2 MB each")
-            pending[kind] = value
-    for kind, value in pending.items():
-        ref = uuid.uuid4().hex
-        store.put(t, ORG, ref, "application_file", {"content": value}, "pdf")
-        item["files"][kind] = ref
+    pending = docs.attach(a, data, item, ORG)
     item.update(request=data.request.model_dump(mode="json"), verification={"kyc":"Pending", "mca":"Pending"})
-    return save(a, item, "Submitted")
+    result = save(a, item, "Submitted")
+    discard(a, data.customer, pending)
+    return result
+
+
+def discard(a, customer, refs):
+    with closing(docs.drafts()) as db, db:
+        db.executemany("DELETE FROM drafts WHERE owner=? AND ref=?",
+                       [(docs.owner(a,customer),ref) for ref in refs])
+
+
+@router.get("/checklist")
+def checklist(a=Depends(identity.identity)):
+    if a[2] not in ("customer", "admin", "financier"):
+        raise HTTPException(403)
+    return dict(slots=docs.SLOTS, entities=docs.ENTITIES, sections=docs.SECTIONS)
+
+
+@router.post("/uploads")
+def upload(data: docs.Upload, a=Depends(identity.identity)):
+    if a[2] != "admin" and not (a[2] == "customer" and a[1] == data.customer):
+        raise HTTPException(403)
+    if (identity.latest(a[0], "organisation", data.customer) or {}).get("role") != "customer":
+        raise HTTPException(422, "Select a customer")
+    return docs.stage(data, a)
+
+
+@router.post("/uploads/{customer}/{ref}/remove")
+def remove(customer: Slug, ref: Slug, a=Depends(identity.identity)):
+    with identity.lock:
+        discard(a, customer, [ref])
+    return {"removed":True}
 
 
 @router.post("")
 def create(data: Submission, a=Depends(identity.identity)):
-    return submit(data, a, dict(id=uuid.uuid4().hex, customer=data.customer, history=[], files={}))
+    with identity.lock:
+        return submit(data, a, dict(id=uuid.uuid4().hex, customer=data.customer, history=[], files={}))
 
 
 @router.post("/{key}/resubmit")
@@ -144,7 +160,7 @@ def resubmit(key: Slug, data: Submission, a=Depends(identity.identity)):
 
 
 @router.get("/{key}/files/{kind}")
-def document(key: Slug, kind: Literal["quote","supporting"], a=Depends(identity.identity)):
+def document(key: Slug, kind: Slug, a=Depends(identity.identity)):
     ref = load(a, key)["files"].get(kind)
     if not ref:
         raise HTTPException(404)
