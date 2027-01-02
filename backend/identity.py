@@ -148,6 +148,7 @@ def identity(request: Request, x_tenant: Slug = Header(default="demo"), authoriz
     if role in ("demo", "dealer"):
         if ((role == "demo" and (store.url or x_tenant != "demo")) or request.method != "GET"
                 or (request.url.path not in {"/api/portfolio", "/api/reports/monthly"}
+                    and not (role == "demo" and request.url.path == "/api/forecast-demo")
                     and not (role == "dealer" and request.url.path == "/api/applications"))):
             raise HTTPException(403)
     elif role not in ("admin","customer","financier","developer"):

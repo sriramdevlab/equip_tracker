@@ -120,7 +120,8 @@ app.include_router(identity.router)
 app.include_router(portfolio.router)
 app.include_router(applications.router)
 app.include_router(reports.router)
-from . import server_health, equipment_chat
+from . import server_health, equipment_chat, forecast_demo
+app.include_router(forecast_demo.router)
 app.include_router(server_health.router)
 
 @app.get("/api/portfolio")

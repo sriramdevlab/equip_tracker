@@ -1,3 +1,4 @@
+import ForecastDemo from "./ForecastDemo";
 import EquipmentMap from "./EquipmentMap";
 import { MapPinned } from "lucide-react";
 import Training from "./Training";
@@ -55,6 +56,7 @@ const pages = [
   "AI Intelligence",
   "India map",
   "Dealers & customers",
+  "AI forecast demo",
 ];
 const icons = [
   LayoutDashboard,
@@ -75,7 +77,7 @@ const icons = [
   Activity,
   Monitor,
   FileChartColumn,
-  MapPinned, Users,
+  MapPinned, Users, Activity,
 ];
 export default function Portal({
   token,
@@ -154,7 +156,7 @@ export default function Portal({
   const sections: [string, number[]][] = [
     [
       "Equipment Insights",
-      [10, ...(canMap ? [18] : []), ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
+      [10, ...((demo || data?.role==="admin") ? [20] : []), ...(canMap ? [18] : []), ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
     ],
     ["Leasing", [...(developer || demo ? [] : [14]), ...(admin ? [3] : [])]],
     ["Reports", [11, 12]],
@@ -408,6 +410,7 @@ export default function Portal({
                   )}
                 </div>
               )}
+              {(demo || data.role==="admin") && screen(20,<ForecastDemo api={api}/>)}
               {data.role === "admin" &&
                 screen(15, <LifeLab api={api} assets={data.assets} />)}
               {!developer && !demo && screen(14, <Applications data={data} api={api} />)}

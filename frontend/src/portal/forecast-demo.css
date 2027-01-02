@@ -1,0 +1,188 @@
+.forecastDemo {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: #163651;
+}
+.forecastDemo .card {
+  margin: 0;
+  min-width: 0;
+}
+.forecastHero,
+.forecastControls,
+.forecastSwitch,
+.forecastLegend,
+.forecastFinding,
+.forecastHero small,
+.forecastControls button,
+.signalChoices b {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.forecastHero,
+.forecastControls {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.forecastHero {
+  padding: 26px 30px;
+  background: linear-gradient(110deg, #102d48, #0c514e);
+  color: white;
+  border-radius: 18px;
+}
+.forecastHero h2 {
+  font-size: clamp(21px, 2.5vw, 32px);
+  line-height: 1.18;
+  margin: 10px 0;
+}
+.forecastHero small {
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  color: #83e1cf;
+  font-weight: 650;
+}
+.portal .forecastHero p {
+  margin: 0;
+  color: #e1eff4;
+}
+.forecastScore {
+  display: grid;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #d7ede9;
+  padding: 12px 18px;
+  background: #ffffff0e;
+  border: 1px solid #ffffff30;
+  border-radius: 12px;
+}
+.forecastScore b {
+  font-size: 23px;
+  color: #9af3d6;
+}
+.forecastControls label {
+  font-size: 12px;
+  color: #52667a;
+  font-weight: 600;
+}
+.forecastSwitch {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #edf3f6;
+  margin-top: 5px;
+}
+.forecastSwitch button,
+.portal .forecastSwitch select {
+  padding: 7px 10px;
+  font-size: 14px;
+  border-radius: 7px;
+  width: auto;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: #304d66;
+}
+.forecastSwitch button[aria-pressed="true"],
+.portal .forecastSwitch select {
+  background: white;
+  color: #02665f;
+  box-shadow: 0 1px 4px #142b4015;
+}
+.forecastControls .primary {
+  align-self: end;
+}
+.forecastControls button:disabled {
+  opacity: 0.45;
+}
+.signalChoices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0;
+}
+.signalChoices button {
+  text-align: left;
+  border: 1px solid #d9e3ed;
+  padding: 14px;
+  border-radius: 12px;
+  color: #485e72;
+  font-size: 13px;
+}
+.signalChoices button[aria-pressed="true"] {
+  background: #ecfaf7;
+  border-color: #078276;
+  color: #006657;
+}
+.signalChoices b {
+  font-size: clamp(15px, 1.6vw, 21px);
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.signalChoices small {
+  font-size: 12px;
+}
+.forecastLegend {
+  font-size: 13px;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.forecastLegend span:nth-child(2) {
+  color: #008377;
+}
+.forecastLegend span:nth-child(3) {
+  color: #aa5114;
+}
+.forecastChart {
+  height: clamp(215px, 31vh, 335px);
+  margin-top: 14px;
+}
+.forecastFinding {
+  padding: 16px;
+  background: #edf7f6;
+  border-radius: 12px;
+  color: #065c55;
+  align-items: flex-start;
+  gap: 12px;
+}
+.forecastFinding svg {
+  flex: none;
+}
+.portal .forecastFinding p {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+.forecastEvidence a {
+  text-decoration: underline;
+  color: #08746b;
+}
+.forecastEvidence small {
+  color: #53667b;
+}
+@media (max-width: 810px) {
+  .signalChoices {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .signalChoices button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+  .signalChoices b {
+    margin: 0;
+  }
+  .forecastHero {
+    padding: 18px;
+  }
+  .forecastScore {
+    width: 100%;
+  }
+  .forecastControls {
+    gap: 10px;
+  }
+}
