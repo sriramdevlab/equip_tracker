@@ -211,3 +211,21 @@
     right: 15px;
   }
 }
+.docAccount {
+  padding: 16px;
+  border: 1px solid #99cec7;
+  background: #effbf8;
+  border-radius: 10px;
+  color: #105c55;
+}
+.docAccount label {
+  margin-top: 8px;
+}
+.applications .docDrop:has(input:disabled) {
+  background: #f5f7f9;
+  color: #536777;
+  border-color: #c2ccd3;
+}
+.portal .docDrop input:disabled {
+  cursor: not-allowed;
+}

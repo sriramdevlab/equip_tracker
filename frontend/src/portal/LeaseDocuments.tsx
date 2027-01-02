@@ -84,6 +84,7 @@ export function useDocuments(api: RequestApi, uid: string, selected: string) {
   const required = slots.filter(mandatory),
     done = required.filter(uploaded).length;
   const complete =
+    !!uid &&
     required.length > 0 &&
     done === required.length &&
     visible.every(([, v]) => v.ref);
@@ -241,10 +242,8 @@ export default function LeaseDocuments({
         {toggle("debt", "Existing loans or leases are active")}
         {toggle("used", "Used or refurbished machinery")}
       </div>
-      {!docs.entity || !docs.uid ? (
-        <p>
-          Select the customer and business type to see the document checklist.
-        </p>
+      {!docs.entity ? (
+        <p>Select a business type to see the document checklist.</p>
       ) : (
         <>
           <div className="docProgress">
@@ -327,7 +326,7 @@ export default function LeaseDocuments({
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={(e) => {
                           e.preventDefault();
-                          if (!busy)
+                          if (!busy && docs.uid)
                             for (const file of Array.from(e.dataTransfer.files))
                               void docs.upload(s, file);
                         }}
@@ -335,7 +334,7 @@ export default function LeaseDocuments({
                         <input
                           type="file"
                           aria-label={s.label}
-                          disabled={busy}
+                          disabled={busy || !docs.uid}
                           multiple
                           accept={s.types.join(",")}
                           onChange={(e) => {
@@ -344,7 +343,8 @@ export default function LeaseDocuments({
                             e.target.value = "";
                           }}
                         />
-                        <FileUp size={17} /> Drop or browse{" "}
+                        <FileUp size={17} />{" "}
+                        {docs.uid ? "Drop or browse" : "Customer required"}
                         <small>
                           {s.types.map((t) => fileTypes[t]).join(" · ")}
                         </small>

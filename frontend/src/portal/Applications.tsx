@@ -206,6 +206,32 @@ export default function Applications({
       x.lease.customer === item?.customer &&
       x.lease.financier === item?.financier,
   );
+  const [accountKey, clearAccount] = useState(0);
+  const customerSelector = admin && (
+    <label>
+      Customer account
+      <select
+        required
+        disabled={!!item || busy}
+        value={uid}
+        onChange={(e) => {
+          if (uid) {
+            docs.reset();
+            clearAccount((k) => k + 1);
+          }
+          choose(e.target.value);
+        }}
+      >
+        <option value="">Select a customer</option>
+        {customers.map((c) => (
+          <option key={c.uid} value={c.uid}>
+            {c.name} · {c.email}
+          </option>
+        ))}
+      </select>
+      {!customers.length && "Create a customer under Admin → Customers first."}
+    </label>
+  );
   return (
     <div className="applications">
       <div className="row mb-4">
@@ -283,29 +309,7 @@ export default function Applications({
         >
           <section className="card">
             <h2>1 · Company details</h2>
-            {admin && (
-              <label>
-                Customer account
-                <select
-                  required
-                  disabled={!!item}
-                  value={uid}
-                  onChange={(e) => {
-                    docs.reset();
-                    choose(e.target.value);
-                  }}
-                >
-                  <option value="">Select a customer</option>
-                  {customers.map((c) => (
-                    <option key={c.uid} value={c.uid}>
-                      {c.name} · {c.email}
-                    </option>
-                  ))}
-                </select>
-                {!customers.length &&
-                  "Create a customer under Admin → Customers first."}
-              </label>
-            )}
+            {customerSelector}
             <label>
               Business type
               <select
@@ -334,7 +338,7 @@ export default function Applications({
           <section className="card">
             <h2>2 · One device and supplier quote</h2>
             <FieldsGrid
-              key={uid}
+              key={accountKey}
               labels={equipmentFields}
               values={item?.request || {}}
               edit
@@ -342,6 +346,18 @@ export default function Applications({
           </section>
           <section className="card">
             <h2>3 · Documents and consent</h2>
+            {docs.entity && !uid && (
+              <div className="docAccount" role="status">
+                {admin ? (
+                  <>
+                    <strong>Choose a customer to enable uploads</strong>
+                    {customerSelector}
+                  </>
+                ) : (
+                  "Your login is missing a linked customer account. Contact your administrator to enable uploads."
+                )}
+              </div>
+            )}
             <LeaseDocuments docs={docs} busy={busy} />
             <p>
               Five-year lease · The NBFC will propose the rental, deposit and
