@@ -22,7 +22,13 @@ type Slot = {
   show: keyof Flags | "";
 };
 export type Rules = { slots: Slot[]; sections: string[]; entities: string[] };
-type Entry = { ref?: string; file?: File; error?: string; prior?: boolean };
+type Entry = {
+  ref?: string;
+  file?: File;
+  error?: string;
+  prior?: boolean;
+  correction?: string;
+};
 type Entries = Record<string, Entry>;
 const defaults: Flags = {
   msme: false,
@@ -97,6 +103,7 @@ export function useDocuments(api: RequestApi, uid: string, selected: string) {
       request: { company: Record<string, string>; price: number };
       files: Record<string, string>;
       options?: Flags;
+      reviews?: Record<string, { status: string; comment: string }>;
     },
     submitted = false,
   ) {
@@ -112,7 +119,14 @@ export function useDocuments(api: RequestApi, uid: string, selected: string) {
       Object.fromEntries(
         Object.entries(item?.files || {}).map(([key, ref]) => [
           key,
-          { ref, prior: true },
+          {
+            ref,
+            prior: true,
+            correction:
+              item?.reviews?.[key]?.status === "Changes needed"
+                ? item.reviews[key].comment
+                : undefined,
+          },
         ]),
       ),
     );
@@ -353,6 +367,9 @@ export default function LeaseDocuments({
                         <div className="docFile" key={k}>
                           <span>
                             {v.file?.name || "Previously uploaded file"}{" "}
+                            {v.correction && (
+                              <em>Replace this file · {v.correction}</em>
+                            )}
                             {v.error && <em role="alert">{v.error}</em>}
                           </span>
                           {v.ref && (

@@ -1,3 +1,4 @@
+import { DocumentReview, Review } from "./DocumentReview";
 import LeaseDocuments, { useDocuments } from "./LeaseDocuments";
 import { useEffect, useState } from "react";
 import { Data, RequestApi, keyOf, num, today } from "./api";
@@ -41,6 +42,7 @@ type Application = {
     site: string;
   };
   files: Fields;
+  reviews?: Record<string, Review>;
   verification: Fields;
   history: { stage: string; at: number; role: string; note: string }[];
   terms?: {
@@ -194,6 +196,18 @@ export default function Applications({
     });
   }
   const stage = item?.stage;
+  const allApproved =
+    item &&
+    Object.keys(item.files).length > 0 &&
+    Object.keys(item.files).every(
+      (k) => item.reviews?.[k]?.status === "Approved",
+    );
+  const corrections = Object.entries(item?.reviews || {}).filter(
+    ([, r]) => r.status === "Changes needed",
+  );
+  const needsReplacement = corrections.some(
+    ([k]) => docs.files[k] === item?.files[k],
+  );
   const review = admin && stage === "Company review",
     offer = data.role === "financier" && stage === "NBFC review",
     accept = customerRole && stage === "Offer ready",
@@ -280,7 +294,7 @@ export default function Applications({
           }}
           onSubmit={(e) => {
             e.preventDefault();
-            if (!docs.complete || busy) return;
+            if (!docs.complete || busy || needsReplacement) return;
             const form = new FormData(e.currentTarget);
             run(async () => {
               const fields = (labels: Fields) =>
@@ -358,6 +372,21 @@ export default function Applications({
                 )}
               </div>
             )}
+            {!!corrections.length && (
+              <div className="reviewGuide">
+                <strong>Corrections requested</strong>
+                {corrections.map(([k, r]) => (
+                  <p key={k}>
+                    {docs.rules.slots.find((s) => s.key === k.split("-")[0])
+                      ?.label || "File"}{" "}
+                    · {r.comment}{" "}
+                    {docs.files[k] === item?.files[k]
+                      ? "— Remove this file and attach the correction."
+                      : "— Original removed"}
+                  </p>
+                ))}
+              </div>
+            )}
             <LeaseDocuments docs={docs} busy={busy} />
             <p>
               Five-year lease · The NBFC will propose the rental, deposit and
@@ -369,7 +398,10 @@ export default function Applications({
               confirm authorization to share these details and documents with
               Axon and the selected NBFC for review.
             </label>
-            <button className="primary" disabled={busy || !docs.complete}>
+            <button
+              className="primary"
+              disabled={busy || !docs.complete || needsReplacement}
+            >
               {busy ? "Saving…" : "Submit for Credit Verification"}
             </button>
           </section>
@@ -407,7 +439,7 @@ export default function Applications({
           ))}
         </section>
       ) : (
-        <div key={item.revision}>
+        <div key={item.id}>
           <section className="card">
             <div className="row">
               <h2>
@@ -428,7 +460,7 @@ export default function Applications({
                     "Company review":
                       "Axon is checking the documents before selecting an NBFC.",
                     "Changes requested":
-                      "Review the feedback below, update the application and resubmit.",
+                      "Awaiting customer corrections. Only the applicant can replace documents and resubmit.",
                     "NBFC review":
                       "The selected financing partner is reviewing the application.",
                     "Offer ready":
@@ -453,7 +485,7 @@ export default function Applications({
                 </li>
               ))}
             </ol>
-            {stage === "Changes requested" && (admin || customerRole) && (
+            {stage === "Changes requested" && customerRole && (
               <button
                 className="primary"
                 onClick={() => {
@@ -475,13 +507,6 @@ export default function Applications({
           <section className="card">
             <h2>Equipment and quote</h2>
             <FieldsGrid labels={equipmentFields} values={item.request} />
-            {Object.keys(item.files).map((k) => (
-              <button key={k} disabled={busy} onClick={() => download(k)}>
-                ↓{" "}
-                {docs.rules.slots.find((s) => s.key === k.split("-")[0])
-                  ?.label || "Supporting documents"}
-              </button>
-            ))}
             <details>
               <summary>Company and signatory details</summary>
               <FieldsGrid
@@ -490,6 +515,33 @@ export default function Applications({
               />
             </details>
           </section>
+          <DocumentReview
+            item={item}
+            rules={docs.rules}
+            active={start || review}
+            busy={busy}
+            api={api}
+            download={download}
+            save={async (k, status, comment) => {
+              wait(true);
+              fail("");
+              try {
+                const updated: Application = await api(
+                  "applications/" + item.id + "/files/" + k + "/review",
+                  { revision: item.revision, status, comment },
+                );
+                set((rows) =>
+                  rows.map((x) => (x.id === updated.id ? updated : x)),
+                );
+                return true;
+              } catch (e) {
+                fail(String(e));
+                return false;
+              } finally {
+                wait(false);
+              }
+            }}
+          />
           {item.terms && (
             <section className="card">
               <h2>Five-year offer · {item.partner}</h2>
@@ -541,7 +593,14 @@ export default function Applications({
                 );
               }}
             >
-              <h2>Next step</h2>
+              <h2>{review ? "Review outcome" : "Next step"}</h2>
+              {review && !allApproved && (
+                <small>
+                  {corrections.length
+                    ? "Request changes to send all file comments to the customer."
+                    : "Approve every document to unlock NBFC submission."}
+                </small>
+              )}
               {review && (
                 <>
                   <label>
@@ -637,7 +696,7 @@ export default function Applications({
                 )}
                 <button
                   className="primary"
-                  disabled={busy}
+                  disabled={busy || (review && !allApproved)}
                   value={
                     start
                       ? "review"

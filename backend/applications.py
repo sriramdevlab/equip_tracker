@@ -56,6 +56,12 @@ class Terms(Input):
     conditions: str = Field(min_length=10, max_length=1500)
 
 
+class FileReview(Input):
+    revision: Slug
+    status: Literal["Approved", "Changes needed", "Pending"]
+    comment: str = Field(default="", max_length=600)
+
+
 class Decision(Input):
     revision: Slug
     action: Slug
@@ -111,7 +117,13 @@ def submit(data, a, item):
         raise HTTPException(409, "This application can no longer be edited")
     if max(data.request.company.incorporated, data.request.quote_date) > date.today():
         raise HTTPException(422, "Dates cannot be in the future")
+    previous = item["files"].copy()
+    reviews = item.get("reviews", {})
+    for key, review in reviews.items():
+        if review["status"] == "Changes needed" and data.files.get(key) == previous.get(key):
+            raise HTTPException(422, "Remove or replace each file marked for changes")
     pending = docs.attach(a, data, item, ORG)
+    item["reviews"] = {k:v for k,v in reviews.items() if previous.get(k) == item["files"].get(k)}
     item.update(request=data.request.model_dump(mode="json"), verification={"kyc":"Pending", "mca":"Pending"})
     result = save(a, item, "Submitted")
     discard(a, data.customer, pending)
@@ -155,6 +167,8 @@ def create(data: Submission, a=Depends(identity.identity)):
 
 @router.post("/{key}/resubmit")
 def resubmit(key: Slug, data: Submission, a=Depends(identity.identity)):
+    if a[2] != "customer":
+        raise HTTPException(403, "Only the applicant can edit and resubmit documents")
     with identity.lock:
         return submit(data, a, load(a, key))
 
@@ -165,6 +179,30 @@ def document(key: Slug, kind: Slug, a=Depends(identity.identity)):
     if not ref:
         raise HTTPException(404)
     return identity.latest(a[0], "application_file", ref)
+
+
+@router.post("/{key}/files/{kind}/review")
+def review_file(key: Slug, kind: Slug, data: FileReview, a=Depends(identity.identity)):
+    if a[2] != "admin":
+        raise HTTPException(403)
+    with identity.lock:
+        item = load(a, key)
+        if data.revision != item["revision"] or item["stage"] not in ("Submitted", "Company review"):
+            raise HTTPException(409, "Review is no longer current. Refresh the request.")
+        if kind not in item["files"]:
+            raise HTTPException(404, "Document unavailable")
+        if data.status == "Changes needed" and not data.comment:
+            raise HTTPException(422, "Describe what the customer should correct")
+        if item["stage"] == "Submitted":
+            item["history"].append(dict(stage="Company review", role=a[2], actor=a[1],
+                                        at=int(time.time()), note="Manual review started"))
+        item["stage"] = "Company review"
+        item.setdefault("reviews", {})[kind] = dict(status=data.status, comment=data.comment,
+                                                    actor=a[1], at=int(time.time()))
+        # Each decision gets an immutable application revision without duplicating file contents.
+        item["revision"] = str(time.time_ns())
+        store.put(a[0], ORG, key, "application", item, item["revision"])
+        return item
 
 
 @router.post("/{key}/decision")
@@ -179,6 +217,9 @@ def decide(key: Slug, data: Decision, a=Depends(identity.identity)):
         if role == "admin" and stage == "Submitted" and action == "review":
             return save(a, item, "Company review", data.note)
         if role == "admin" and stage == "Company review" and action == "forward":
+            if not item["files"] or any(item.get("reviews", {}).get(k, {}).get("status") != "Approved"
+                                        for k in item["files"]):
+                raise HTTPException(409, "Approve every submitted document before forwarding")
             partner = identity.latest(t, "organisation", data.financier) if data.financier else None
             if not partner or partner["role"] != "financier" or not identity.enabled(t, data.financier, "financier"):
                 raise HTTPException(422, "Choose an active NBFC")
@@ -186,6 +227,9 @@ def decide(key: Slug, data: Decision, a=Depends(identity.identity)):
                 "kyc":"Manually reviewed", "mca":"Manually reviewed" if item["request"]["company"]["registration"] else "No ID supplied"})
             return save(a, item, "NBFC review", data.note)
         if (role, stage) in (("admin","Company review"), ("financier","NBFC review")) and action in ("return", "reject"):
+            if action == "return" and role == "admin" and not data.note and any(
+                    r["status"] == "Changes needed" for r in item.get("reviews", {}).values()):
+                data.note = "Replace the flagged documents using the reviewer comments below."
             if not data.note:
                 raise HTTPException(422, "Explain the decision to the customer")
             if action == "return":

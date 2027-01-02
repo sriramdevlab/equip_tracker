@@ -234,10 +234,34 @@ def test_lease_requests(api):
         if expected==200:
             item=result.json()
     act(customer,"review",403)
+    def mark(k,status="Approved",comment="",user=admin,expected=200,revision=None):
+        nonlocal item
+        result=api.post(path+"/files/"+k+"/review",headers=user,json=dict(
+            revision=revision or item["revision"],status=status,comment=comment))
+        assert result.status_code==expected,result.text
+        if expected==200:
+            item=result.json()
+    initial=item["revision"]
+    mark("pan",user=customer,expected=403)
+    mark("pan",user=finance,expected=403)
+    mark("pan",comment="Name matches")
+    mark("gst",revision=initial,expected=409)
+    mark("missing",expected=404)
+    act(admin,"forward",409,financier=f)
+    mark("quote","Changes needed",expected=422)
+    mark("quote","Changes needed","Include GSTIN")
+    act(admin,"return")
+    mark("quote",expected=409)
+    sent=dict(data,revision=item["revision"])
+    assert api.post(path+"/resubmit",headers=admin,json=sent).status_code==403
+    assert api.post(path+"/resubmit",headers=customer,json=sent).status_code==422
+    data["files"]["quote"]=stage("quote").json()["ref"]
+    item=api.post(path+"/resubmit",headers=customer,json=sent).json()
+    assert list(item["reviews"])==["pan"]
     act(admin,"review")
-    act(admin,"return",note="Update quote")
-    item=api.post(path+"/resubmit",headers=customer,json=dict(data,revision=item["revision"])).json()
-    act(admin,"review")
+    for k in data["files"]:
+        if k!="pan":
+            mark(k)
     act(admin,"forward",financier=f)
     for user in (other,bank):
         assert api.get(root,headers=user).json()==[]
