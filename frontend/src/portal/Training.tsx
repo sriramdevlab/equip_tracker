@@ -165,7 +165,7 @@ export default function Training({
           <div className="my-3" key={key}>
             <strong>{label} · {done} / {limit}</strong>
             <progress className="w-full accent-teal-600" max={limit} value={done} aria-label={label} />
-            <small>Validation only · <a className="underline" href={"https://doi.org/" + doi} target="_blank" rel="noreferrer">Dataset</a></small>
+            <small>Validation only · <a className="underline" href={doi === "NASA Ames Milling" ? "https://data.nasa.gov/dataset/milling-wear" : "https://doi.org/" + doi} target="_blank" rel="noreferrer">Dataset</a></small>
           </div>
         ))}
         {report.roadmap?.map((n, i) => (

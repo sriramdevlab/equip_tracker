@@ -123,7 +123,7 @@ def training_snapshot(user):
             if (not re.fullmatch(r"[a-z0-9-]{1,40}", key) or key in seen
                     or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .(),/-]{0,95}", label)
                     or type(done) != int or type(total) != int or not 0 <= done <= total <= 1000000
-                    or not total or not re.fullmatch(r"10\.[0-9]{4,9}/[A-Za-z0-9.-]{1,64}", doi)):
+                    or not total or (doi != "NASA Ames Milling" and not re.fullmatch(r"10\.[0-9]{4,9}/[A-Za-z0-9.-]{1,64}", doi))):
                 raise ValueError
             seen.add(key)
         roadmap = data.get("roadmap")
