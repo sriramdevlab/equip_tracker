@@ -6,7 +6,7 @@ from datetime import date
 from typing import Optional, Literal, Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from . import identity, store, portfolio, lease_documents as docs
+from . import identity, store, portfolio, onboarding as flow, lease_documents as docs
 
 router = APIRouter(prefix="/api/applications")
 ORG = identity.ORG
@@ -44,6 +44,9 @@ class Request(Input):
 class Submission(Input):
     customer: Slug
     request: Request
+    mode: Literal["full","repeat","refresh"] = "full"
+    source: Optional[Slug] = None
+    confirmed: bool = False
     options: docs.Options = Field(default_factory=docs.Options)
     files: dict[Slug, Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]] = Field(default_factory=dict, max_length=80)
     revision: str = ""
@@ -85,9 +88,13 @@ def load(a, key):
 
 
 def save(a, item, stage, note=""):
+    before = flow.progress(item) if item.get("stage") else "INTAKE_QUOTE"
+    item["progress_stage"] = flow.STAGES[stage]
     item["stage"] = stage
     item["revision"] = str(time.time_ns())
-    item["history"].append(dict(stage=stage, role=a[2], actor=a[1], at=int(time.time()), note=note))
+    item["history"].append(dict(stage=stage, role=a[2], actor=a[1], at=int(time.time()), note=note,
+        previous=before, progress_stage=item["progress_stage"],revision=item["revision"],
+        documents={**item["files"],**item.get("records",{})}))
     store.put(a[0], ORG, item["id"], "application", item, item["revision"])
     return item
 
@@ -104,7 +111,28 @@ def latest_items(t):
 def listing(a=Depends(identity.identity)):
     if a[2] == "developer":
         raise HTTPException(403)
-    return [item for item in latest_items(a[0]) if authorized(a, item)]
+    if a[2]=="dealer":
+        customers=identity.dealer_customers(a[0],a[1])
+        return [dict(id=x["id"],customer=customers[x["customer"]]["name"],equipment=x["request"]["equipment"],
+                     model=x["request"]["model"],stage=x["stage"],progress_stage=flow.progress(x),
+                     updated=x["history"][-1]["at"]) for x in latest_items(a[0]) if x["customer"] in customers]
+    return [dict(item,progress_stage=flow.progress(item)) for item in latest_items(a[0]) if authorized(a, item)]
+
+
+@router.get("/eligibility/{customer}")
+def eligibility(customer: Slug,a=Depends(identity.identity)):
+    if a[2]!="admin" and not (a[2]=="customer" and customer==a[1]):
+        raise HTTPException(403)
+    return flow.eligibility(latest_items(a[0]),customer)[0]
+
+
+@router.post("/{key}/onboarding")
+def onboarding(key: Slug, data: flow.Step,a=Depends(identity.identity)):
+    with identity.lock:
+        item=load(a,key)
+        flow.require(data.revision==item["revision"],"Request updated. Refresh before continuing.")
+        stage,note=flow.advance(a,item,data,latest_items(a[0]))
+        return save(a,item,stage,note)
 
 
 def submit(data, a, item):
@@ -122,10 +150,44 @@ def submit(data, a, item):
     for key, review in reviews.items():
         if review["status"] == "Changes needed" and data.files.get(key) == previous.get(key):
             raise HTTPException(422, "Remove or replace each file marked for changes")
+    fast=False
+    if data.mode!="full":
+        info,prior=flow.eligibility(latest_items(t),data.customer,item["id"])
+        flow.require(prior and info["mode"]==data.mode and data.source==prior["id"] and data.confirmed,
+                     "Refresh eligibility and confirm the signatory and business details")
+        flow.require(data.request.company.model_dump(mode="json")==info["company"] and
+                     data.options.model_dump()==prior["options"] and data.request.price<=20000000 and
+                     not (data.options.high or data.options.used or data.options.collateral),
+                     "Use full review for changes or special equipment")
+        allowed=flow.EQUIPMENT | (flow.REFRESH if data.mode=="refresh" else set())
+        flow.require(all(k.split("-")[0] in allowed for k in data.files),"Only attach the requested documents")
+        inherited={k:v for k,v in prior["files"].items() if k.split("-")[0] not in allowed}
+        item["files"].update(inherited)
+        data.files.update(inherited)
+        reviews.update({k:v for k,v in prior.get("reviews",{}).items() if k in inherited})
+        previous.update(inherited)
+        item.update(mode=data.mode,source=prior["id"],confirmed_at=int(time.time()),
+                    exposure=dict(existing=info["exposure"],delta=data.request.price,
+                                  total=info["exposure"]+data.request.price,limit=info["limit"]))
+        if data.mode=="repeat":
+            item.update(credit_verified_at=prior["credit_verified_at"],credit_valid_until=prior["credit_valid_until"])
+            fast=(not item.get("revision") and item["exposure"]["total"]<=info["limit"]
+                  and identity.enabled(t,prior["financier"],"financier"))
+            if fast:
+                item.update(financier=prior["financier"],partner=prior["partner"])
+                flow.pending(item)
+        if prior.get("mra_until","")>=date.today().isoformat() and prior.get("records",{}).get("signed_mra"):
+            item.update(reuse_mra=prior["id"],mra_until=prior["mra_until"],records={"signed_mra":prior["records"]["signed_mra"]})
+    elif item.get("mode"):
+        for k in ("reuse_mra","mra_until","records","credit_verified_at","credit_valid_until","mode","source","exposure"):
+            item.pop(k,None)
     pending = docs.attach(a, data, item, ORG)
     item["reviews"] = {k:v for k,v in reviews.items() if previous.get(k) == item["files"].get(k)}
     item.update(request=data.request.model_dump(mode="json"), verification={"kyc":"Pending", "mca":"Pending"})
-    result = save(a, item, "Submitted")
+    if fast:
+        item["verification"]=prior["verification"]
+    result = save(a, item, "NBFC review" if fast else "Submitted",
+                  "Repeat request within verified exposure limit" if fast else "")
     discard(a, data.customer, pending)
     return result
 
@@ -175,7 +237,8 @@ def resubmit(key: Slug, data: Submission, a=Depends(identity.identity)):
 
 @router.get("/{key}/files/{kind}")
 def document(key: Slug, kind: Slug, a=Depends(identity.identity)):
-    ref = load(a, key)["files"].get(kind)
+    item=load(a,key)
+    ref = item["files"].get(kind) or item.get("records",{}).get(kind)
     if not ref:
         raise HTTPException(404)
     return identity.latest(a[0], "application_file", ref)
@@ -193,13 +256,11 @@ def review_file(key: Slug, kind: Slug, data: FileReview, a=Depends(identity.iden
             raise HTTPException(404, "Document unavailable")
         if data.status == "Changes needed" and not data.comment:
             raise HTTPException(422, "Describe what the customer should correct")
-        if item["stage"] == "Submitted":
-            item["history"].append(dict(stage="Company review", role=a[2], actor=a[1],
-                                        at=int(time.time()), note="Manual review started"))
-        item["stage"] = "Company review"
+
         item.setdefault("reviews", {})[kind] = dict(status=data.status, comment=data.comment,
                                                     actor=a[1], at=int(time.time()))
-        # Each decision gets an immutable application revision without duplicating file contents.
+        if item["stage"]=="Submitted":
+            return save(a,item,"Company review","Manual review started")
         item["revision"] = str(time.time_ns())
         store.put(a[0], ORG, key, "application", item, item["revision"])
         return item
@@ -225,8 +286,18 @@ def decide(key: Slug, data: Decision, a=Depends(identity.identity)):
                 raise HTTPException(422, "Choose an active NBFC")
             item.update(financier=data.financier, partner=partner["name"], verification={
                 "kyc":"Manually reviewed", "mca":"Manually reviewed" if item["request"]["company"]["registration"] else "No ID supplied"})
+            if item.get("reuse_mra"):
+                source=identity.latest(t,"application",item["reuse_mra"])
+                if not source or source.get("financier")!=data.financier:
+                    item.pop("reuse_mra",None)
+                    item.get("records",{}).pop("signed_mra",None)
+            if item.get("mode")!="repeat":
+                flow.verify(item)
+            else:
+                flow.require(item["credit_valid_until"]>=date.today().isoformat(),"Credit expired. Return for full review.")
+            flow.pending(item)
             return save(a, item, "NBFC review", data.note)
-        if (role, stage) in (("admin","Company review"), ("financier","NBFC review")) and action in ("return", "reject"):
+        if (role, stage) in (("admin","Company review"), ("admin","NBFC review"), ("financier","NBFC review")) and action in ("return", "reject"):
             if action == "return" and role == "admin" and not data.note and any(
                     r["status"] == "Changes needed" for r in item.get("reviews", {}).values()):
                 data.note = "Replace the flagged documents using the reviewer comments below."
@@ -236,9 +307,8 @@ def decide(key: Slug, data: Decision, a=Depends(identity.identity)):
                 item.pop("financier", None)
                 item.pop("partner", None)
             return save(a, item, "Changes requested" if action == "return" else "Declined", data.note)
-        if role == "financier" and stage == "NBFC review" and action == "offer" and data.terms:
-            item["terms"] = data.terms.model_dump()
-            return save(a, item, "Offer ready", data.note)
+        if item.get("sanction"):
+            raise HTTPException(409,"Use the sanction and commissioning workflow")
         if role == "customer" and stage == "Offer ready" and action in ("accept","decline"):
             return save(a, item, "Offer accepted" if action == "accept" else "Declined", data.note)
         if role == "admin" and stage == "Offer accepted" and action == "activate" and data.factory and data.machine:
@@ -252,3 +322,25 @@ def decide(key: Slug, data: Decision, a=Depends(identity.identity)):
             item["lease"] = link
             return save(a, item, "Lease activated", data.note)
         raise HTTPException(403, "Action unavailable at this stage")
+
+
+@router.post("/{tenant}/{key}/signature-event")
+def signature_event(tenant: Slug, key: Slug, data: flow.SignatureEvent, request: flow.HttpRequest):
+    """Authenticated provider adapter. Completion requires the executed PDFs."""
+    flow.authorize_event(request)
+    with identity.lock:
+        item=identity.latest(tenant,"application",key)
+        flow.require(item and item.get("envelope")==data.envelope,"Unknown signing envelope")
+        if data.event in item.get("signature_events",[]):
+            return {"received":True}
+        flow.require(item["stage"]=="Offer accepted" and item.get("signature")!="Signed","Signing closed")
+        a=(tenant,"signing-service","admin")
+        if data.status=="completed":
+            step=flow.Step(revision=item["revision"],action="signed",reference=data.event,files=data.files)
+            stage,note=flow.advance(a,item,step,())
+        else:
+            item["signature"]=data.status
+            stage,note=item["stage"],"Signing provider reported "+data.status
+        item.setdefault("signature_events",[]).append(data.event)
+        save((tenant,"signing-service","provider"),item,stage,note)
+        return {"received":True}

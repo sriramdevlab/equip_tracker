@@ -49,7 +49,7 @@ const decode = (v: { content: string; mime?: string }) =>
   new Blob([Uint8Array.from(atob(v.content), (x) => x.charCodeAt(0))], {
     type: v.mime || "application/pdf",
   });
-async function encode(file: File) {
+export async function encode(file: File) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let raw = "";
   for (let i = 0; i < bytes.length; i += 8192)
@@ -57,7 +57,12 @@ async function encode(file: File) {
   return btoa(raw);
 }
 
-export function useDocuments(api: RequestApi, uid: string, selected: string) {
+export function useDocuments(
+  api: RequestApi,
+  uid: string,
+  selected: string,
+  mode = "full",
+) {
   const [rules, setRules] = useState<Rules>({
     slots: [],
     sections: [],
@@ -74,11 +79,32 @@ export function useDocuments(api: RequestApi, uid: string, selected: string) {
   };
   const slots = rules.slots.filter(
     (s) =>
+      (mode === "full" ||
+        ["quote", "spec"].includes(s.key) ||
+        (mode === "refresh" &&
+          ["bank", "returns", "itr", "audit", "debt"].includes(s.key))) &&
       s.entities.includes(String(rules.entities.indexOf(entity))) &&
       (!s.show || flags[s.show]),
   );
+  if (mode === "refresh") {
+    for (let i = 0; i < slots.length; i++) {
+      const hint: Record<string, string> = {
+        bank: "Updated statements for the last 6–12 months",
+        returns: "Latest GSTR-3B returns",
+        itr: "Latest ITR and computation of income",
+        audit: "Latest audited financial statements",
+        debt: "Current statements of account or a declaration of no active debt",
+      };
+      if (hint[slots[i].key])
+        slots[i] = { ...slots[i], hint: hint[slots[i].key] };
+    }
+  }
   const mandatory = (s: Slot) =>
-    typeof s.required === "boolean" ? s.required : flags[s.required];
+    mode === "refresh"
+      ? true
+      : typeof s.required === "boolean"
+        ? s.required
+        : flags[s.required];
   const visible = Object.entries(entries).filter(([k]) =>
     slots.some((s) => s.key === category(k)),
   );
@@ -179,6 +205,7 @@ export function useDocuments(api: RequestApi, uid: string, selected: string) {
     );
   }
   return {
+    mode,
     rules,
     setRules,
     entity,
@@ -245,17 +272,19 @@ export default function LeaseDocuments({
   }
   return (
     <div className="leaseDocs">
-      <div className="docChoices">
-        {toggle("msme", "Applying for MSME classification")}
-        {toggle(
-          "high",
-          "Lease value exceeds ₹2 crore or requires collateral",
-          docs.price > 20000000,
-        )}
-        {flags.high && toggle("collateral", "Collateral is being pledged")}
-        {toggle("debt", "Existing loans or leases are active")}
-        {toggle("used", "Used or refurbished machinery")}
-      </div>
+      {docs.mode === "full" && (
+        <div className="docChoices">
+          {toggle("msme", "Applying for MSME classification")}
+          {toggle(
+            "high",
+            "Lease value exceeds ₹2 crore or requires collateral",
+            docs.price > 20000000,
+          )}
+          {flags.high && toggle("collateral", "Collateral is being pledged")}
+          {toggle("debt", "Existing loans or leases are active")}
+          {toggle("used", "Used or refurbished machinery")}
+        </div>
+      )}
       {!docs.entity ? (
         <p>Select a business type to see the document checklist.</p>
       ) : (
@@ -283,7 +312,11 @@ export default function LeaseDocuments({
             if (!group.length) return null;
             const must = group.filter(mandatory);
             return (
-              <details key={title} open={i === 0} className="docSection">
+              <details
+                key={title}
+                open={i === slots[0]?.section}
+                className="docSection"
+              >
                 <summary>
                   <ChevronDown size={17} />
                   <span>

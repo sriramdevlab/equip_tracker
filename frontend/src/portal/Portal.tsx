@@ -156,7 +156,7 @@ export default function Portal({
       "Equipment Insights",
       [10, ...(canMap ? [18] : []), ...(admin ? [5, 6] : []), ...(data?.role === "admin" ? [15] : [])],
     ],
-    ["Leasing", [...(developer || demo || dealer ? [] : [14]), ...(admin ? [3] : [])]],
+    ["Leasing", [...(developer || demo ? [] : [14]), ...(admin ? [3] : [])]],
     ["Reports", [11, 12]],
     ["Directory", [...(canMap ? [19] : []), ...(admin ? [1, 2] : [])]],
     ["Admin", data?.role === "admin" ? [13, 9] : []],
@@ -410,7 +410,7 @@ export default function Portal({
               )}
               {data.role === "admin" &&
                 screen(15, <LifeLab api={api} assets={data.assets} />)}
-              {!developer && !demo && !dealer && screen(14, <Applications data={data} api={api} />)}
+              {!developer && !demo && screen(14, <Applications data={data} api={api} />)}
               {notice && (
                 <button className="mb-3" onClick={() => show("")}>
                   {notice} ✓

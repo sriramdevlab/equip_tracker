@@ -186,7 +186,7 @@ def test_register_archive_and_user_list(api):
     assert restored["serial"]=="SN123" and restored["model"]=="M1" and restored["make"]=="TestCo"
 
 
-def test_lease_requests(api):
+def test_lease_requests(api,monkeypatch):
     import base64
     password="test-only-password"
     api.post("/api/setup",json=dict(email="admin@test.in",password=password))
@@ -267,14 +267,80 @@ def test_lease_requests(api):
         assert api.get(root,headers=user).json()==[]
         assert api.get(path+"/files/quote",headers=user).status_code==404
     assert api.get(path+"/files/quote",headers=finance).json()["content"]==pdf
-    act(finance,"offer",terms=dict(monthly=6500,deposit=50000,refund=40000,conditions="Return device in agreed condition"))
-    act(customer,"accept")
-    act(admin,"activate",409,factory="p",machine="m")
+    assert item["progress_stage"]=="NBFC_PENDING"
+    def step(user,action,expected=200,**kw):
+        nonlocal item
+        result=api.post(path+"/onboarding",headers=user,json=dict(action=action,revision=item["revision"],**kw))
+        assert result.status_code==expected,result.text
+        if expected==200:
+            item=result.json()
+    step(customer,"sanction",403)
+    step(admin,"sanction",409)
+    step(admin,"sanction",reference="NB1",amount=250000,monthly=6500,months=36,limit=500000,
+         deposit=50000,valid="2099-01-01",files={"sanction":pdf})
+    assert item["progress_stage"]=="NBFC_APPROVED"
+    act(customer,"accept",409)
+    step(customer,"accept")
+    step(admin,"dispatch",409)
+    step(admin,"agreements",reference="E1",valid="2099-01-01",files={"mra":pdf,"schedule":pdf})
+    step(admin,"payment",amount=50000,reference="receipt")
+    event=dict(envelope="E1",event="provider1",status="completed",files={"signed_mra":pdf,"signed_schedule":pdf})
+    hook=root+"/demo/"+item["id"]+"/signature-event"
+    assert api.post(hook,json=event).status_code==403
+    monkeypatch.setenv("AXON_SIGNING_WEBHOOK_TOKEN","test-only")
+    for _ in range(2):
+        assert api.post(hook,json=event,headers={"Authorization":"Bearer test-only"}).status_code==200
+    item=api.get(root,headers=customer).json()[0]
+    assert item["progress_stage"]=="PROCUREMENT"
+    step(admin,"order",reference="po1",files={"po":pdf})
+    step(admin,"dispatch",reference="truck1",files={"invoice":pdf})
+    assert item["progress_stage"]=="DEPLOYMENT_IOT"
     api.post("/api/devices",headers=admin,json=dict(factory="p",machine="m",device_id="d",profile="cnc"))
-    assert api.post("/api/assignments/p/m",headers=admin,json=dict(customer=c,financier=f,start="2024-02-29",outcome="leased")).is_success
-    act(admin,"activate",factory="p",machine="m")
-    assert item["lease"]["due"]=="2029-02-28"
+    bind=dict(factory="p",machine="m",delivered=True,commissioned=True,files={"commissioning":pdf})
+    step(admin,"commission",409,device="bad",**bind)
+    step(admin,"commission",device="d",**bind)
+    assert item["progress_stage"]=="ONBOARDED"
+    assert item["history"][-1]["previous"]=="DEPLOYMENT_IOT"
     assert api.get(root,headers=customer).json()[0]["stage"]=="Lease activated"
+    eligible=api.get(root+"/eligibility/"+c,headers=customer).json()
+    assert eligible["mode"]=="repeat" and eligible["exposure"]==250000
+    assert api.get(root+"/eligibility/"+c,headers=other).status_code==403
+    for stage_name in ("NBFC_PENDING","DOCS_AI_CHECK"):
+        again=dict(customer=c,request=request,files={k:stage(k).json()["ref"] for k in ("quote","spec")},
+                   mode="repeat",source=eligible["source"],confirmed=True)
+        res=api.post(root,headers=customer,json=again)
+        assert res.status_code==200,res.text
+        assert res.json()["progress_stage"]==stage_name
+        assert res.json()["reuse_mra"]==item["id"]
+        eligible=api.get(root+"/eligibility/"+c,headers=customer).json()
+    from backend.onboarding import eligibility
+    old=dict(item,credit_valid_until="2001-01-01")
+    assert eligibility([old],c)[0]["mode"]=="refresh"
+    from backend import applications, identity, onboarding
+    from datetime import date
+    assert eligibility([dict(item,credit_valid_until=date.today().isoformat())],c)[0]["mode"]=="repeat"
+    applications.save(("demo","admin","admin"),old,"Lease activated")
+    updated=dict(customer=c,request=request,mode="refresh",source=item["id"],confirmed=True,
+                 files={k:stage(k).json()["ref"] for k in ("quote","spec","bank","returns","itr","audit")})
+    assert api.post(root,headers=customer,json=updated).status_code==422
+    updated["files"]["debt"]=stage("debt").json()["ref"]
+    resp=api.post(root,headers=customer,json=updated)
+    assert resp.status_code==200,resp.text
+    item=resp.json()
+    path=root+"/"+item["id"]
+    for k in updated["files"]:
+        mark(k)
+    act(admin,"forward",financier=f)
+    assert item["credit_valid_until"]>date.today().isoformat()
+    assert item["progress_stage"]=="NBFC_PENDING"
+    assert onboarding.due(date(2028,1,31),1)==date(2028,2,29)
+    dealer_id,dealer=account("shop","dealer")
+    assert api.get(root,headers=dealer).json()==[]
+    identity.save_profile(c,identity.ManagedProfile(name="Factory",dealer=dealer_id),("demo","admin","admin"))
+    stripped=api.get(root,headers=dealer).json()[0]
+    assert set(stripped)=={"id","customer","equipment","model","stage","progress_stage","updated"}
+    assert api.get(path+"/files/pan",headers=dealer).status_code==403
+
 
 
 def test_private_server_health(api, monkeypatch, tmp_path):

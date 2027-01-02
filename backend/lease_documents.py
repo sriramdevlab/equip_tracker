@@ -131,6 +131,8 @@ def stage(data, a):
 
 def attach(a, data, item, org):
     rules = checklist(data.request.company.entity, data.options, data.request.price)
+    if data.mode=="refresh":
+        rules["debt"]=True
     keys = {k.split("-",1)[0] for k in data.files}
     missing = [BY_KEY[k]["label"] for k,v in rules.items() if v and k not in keys]
     if missing or keys - rules.keys() or len(set(data.files.values())) != len(data.files):

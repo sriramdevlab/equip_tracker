@@ -1,3 +1,4 @@
+import LeaseJourney, { DealerStatus, Journey, Progress } from "./LeaseJourney";
 import { DocumentReview, Review } from "./DocumentReview";
 import LeaseDocuments, { useDocuments } from "./LeaseDocuments";
 import { useEffect, useState } from "react";
@@ -24,7 +25,7 @@ const equipmentFields = {
   site: "Installation address",
 };
 type Fields = Record<string, string>;
-type Application = {
+type Application = Journey & {
   id: string;
   revision: string;
   stage: string;
@@ -51,7 +52,13 @@ type Application = {
     refund: number;
     conditions: string;
   };
-  lease?: { factory: string; machine: string; start: string; due: string };
+  lease?: {
+    device_id?: string;
+    factory: string;
+    machine: string;
+    start: string;
+    due: string;
+  };
 };
 const money = (n: number) => "₹" + num(n);
 const types: Fields = {
@@ -117,7 +124,57 @@ export default function Applications({
     customerRole = data.role === "customer";
   const customers = data.organisations.filter((c) => c.role === "customer");
   const uid = admin ? customer : data.organisation?.uid || "";
-  const docs = useDocuments(api, uid, selected);
+  const [elig, setElig] = useState<{
+    uid: string;
+    mode: string;
+    company: Fields;
+    source: string;
+    valid_until: string;
+    exposure: number;
+    limit: number;
+    options: Parameters<ReturnType<typeof useDocuments>["setOptions"]>[0];
+  }>();
+  const [reuse, reuseSet] = useState(false);
+  const prior = editing && !selected && elig?.uid === uid ? elig : undefined;
+  const mode = prior && reuse ? prior.mode : "full";
+  const docs = useDocuments(api, uid, selected, mode);
+  useEffect(() => {
+    let live = true;
+    reuseSet(false);
+    setElig(undefined);
+    if (editing && uid && !selected)
+      api("applications/eligibility/" + uid)
+        .then((r) => {
+          if (
+            live &&
+            r.mode !== "full" &&
+            !r.options.high &&
+            !r.options.collateral &&
+            !r.options.used
+          )
+            setElig({ ...r, uid });
+        })
+        .catch(() => {
+          if (live)
+            fail(
+              "Credit history unavailable. Full document review is available.",
+            );
+        });
+    return () => {
+      live = false;
+    };
+  }, [editing, uid, selected, api]);
+  useEffect(() => {
+    if (!editing && !busy) {
+      const timer = setInterval(() => {
+        if (document.visibilityState === "visible")
+          api("applications")
+            .then(set)
+            .catch(() => {});
+      }, 30000);
+      return () => clearInterval(timer);
+    }
+  }, [api, editing, busy]);
   const account = admin
     ? customers.find((c) => c.uid === uid)
     : data.organisation;
@@ -147,7 +204,9 @@ export default function Applications({
     return run(async () => {
       const [rows, rules] = await Promise.all([
         api("applications"),
-        api("applications/checklist"),
+        data.role === "dealer"
+          ? Promise.resolve({ slots: [], entities: [], sections: [] })
+          : api("applications/checklist"),
       ]);
       docs.setRules(rules);
       set(rows);
@@ -209,9 +268,9 @@ export default function Applications({
     ([k]) => docs.files[k] === item?.files[k],
   );
   const review = admin && stage === "Company review",
-    offer = data.role === "financier" && stage === "NBFC review",
-    accept = customerRole && stage === "Offer ready",
-    activate = admin && stage === "Offer accepted",
+    lender = (admin || data.role === "financier") && stage === "NBFC review",
+    accept = customerRole && !item?.sanction && stage === "Offer ready",
+    activate = admin && !item?.sanction && stage === "Offer accepted",
     start = admin && stage === "Submitted";
   const matches = data.assets.filter(
     (x) =>
@@ -246,6 +305,19 @@ export default function Applications({
       {!customers.length && "Create a customer under Admin → Customers first."}
     </label>
   );
+  if (data.role === "dealer")
+    return error ? (
+      <p role="alert">{error}</p>
+    ) : (
+      <DealerStatus
+        rows={items.map((x) => ({
+          ...x,
+          equipment: (x as any).equipment,
+          model: (x as any).model,
+          updated: (x as any).updated,
+        }))}
+      />
+    );
   return (
     <div className="applications">
       <div className="row mb-4">
@@ -311,10 +383,13 @@ export default function Applications({
                 customer: uid,
                 revision: item?.revision || "",
                 request: {
-                  company: profile,
+                  company: mode === "full" ? profile : prior!.company,
                   ...fields(equipmentFields),
                   consent: true,
                 },
+                mode,
+                source: mode === "full" ? undefined : prior?.source,
+                confirmed: form.get("confirmed") === "on",
                 files: docs.files,
                 options: docs.flags,
               });
@@ -322,28 +397,85 @@ export default function Applications({
           }}
         >
           <section className="card">
+            <Progress stage="INTAKE_QUOTE" />
             <h2>1 · Company details</h2>
             {customerSelector}
-            <label>
-              Business type
-              <select
-                required
-                name="entity"
-                value={docs.entity}
-                onChange={(e) => docs.setEntity(e.target.value)}
-              >
-                <option value="">Select business type</option>
-                {docs.rules.entities.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-            <FieldsGrid
-              key={uid}
-              labels={companyFields}
-              values={company}
-              edit
-            />
+            {prior && (
+              <div className="journeyHint">
+                <strong>
+                  {prior.mode === "refresh"
+                    ? "12-month credit refresh required"
+                    : "Repeat equipment · Credit valid through " +
+                      prior.valid_until}
+                </strong>
+                <p>
+                  {prior.company.legal_name} · Existing exposure{" "}
+                  {money(prior.exposure)} + this request {money(docs.price)} ={" "}
+                  {money(prior.exposure + docs.price)}
+                </p>
+                <p>
+                  {prior.mode === "refresh"
+                    ? "Update bank statements, GST returns, ITR, audited financials and debt statements. Confirm the authorised signatory."
+                    : prior.exposure + docs.price <= prior.limit
+                      ? "Within the recorded credit line. Submit the new quote and specification directly for lender review."
+                      : "Credit line unavailable or exceeded. Axon must review this request."}
+                </p>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    reuseSet(!reuse);
+                    docs.setEntity(prior.company.entity);
+                    docs.setOptions(prior.options);
+                  }}
+                >
+                  {reuse
+                    ? "Material change · Use full review"
+                    : prior.mode === "refresh"
+                      ? "Open annual refresh"
+                      : "Use verified profile"}
+                </button>
+                {reuse && (
+                  <label className="journeyCheck">
+                    <input type="checkbox" name="confirmed" required />I confirm
+                    that {prior.company.signatory} is authorised and there are
+                    no material business, collateral or ownership changes. This
+                    is new equipment.
+                  </label>
+                )}
+                {reuse && docs.price > 20000000 && (
+                  <div role="alert">
+                    Use full review for a quote above ₹2 crore.
+                  </div>
+                )}
+              </div>
+            )}
+            {mode !== "full" ? (
+              <FieldsGrid labels={companyFields} values={prior!.company} />
+            ) : (
+              <>
+                <label>
+                  Business type
+                  <select
+                    required
+                    name="entity"
+                    value={docs.entity}
+                    onChange={(e) => docs.setEntity(e.target.value)}
+                  >
+                    <option value="">Select business type</option>
+                    {docs.rules.entities.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+                <FieldsGrid
+                  key={uid}
+                  labels={companyFields}
+                  values={company}
+                  edit
+                />
+              </>
+            )}
             <small>
               GSTIN and MCA details are reviewed manually. No government lookup
               is connected.
@@ -387,11 +519,19 @@ export default function Applications({
                 ))}
               </div>
             )}
-            <LeaseDocuments docs={docs} busy={busy} />
+            {mode === "refresh" ? (
+              <details open>
+                <summary>
+                  12-month refresh · Financial documents & equipment
+                </summary>
+                <LeaseDocuments docs={docs} busy={busy} />
+              </details>
+            ) : (
+              <LeaseDocuments docs={docs} busy={busy} />
+            )}
             <p>
-              Five-year lease · The NBFC will propose the rental, deposit and
-              money-back amount. Any refund depends on the signed agreement and
-              its conditions.
+              The lender confirms tenure, rental, deposit and any refund in the
+              signed agreement.
             </p>
             <label>
               <input type="checkbox" required style={{ width: "auto" }} /> I
@@ -400,7 +540,12 @@ export default function Applications({
             </label>
             <button
               className="primary"
-              disabled={busy || !docs.complete || needsReplacement}
+              disabled={
+                busy ||
+                !docs.complete ||
+                needsReplacement ||
+                (mode !== "full" && docs.price > 20000000)
+              }
             >
               {busy ? "Saving…" : "Submit for Credit Verification"}
             </button>
@@ -409,6 +554,27 @@ export default function Applications({
       ) : !item ? (
         <section className="card">
           <h2>Lease requests</h2>
+          {customerRole &&
+            items
+              .filter((x) => x.sanction && x.progress_stage === "NBFC_APPROVED")
+              .map((x) => (
+                <div key={x.id} className="journeyHint" role="status">
+                  <strong>
+                    {x.sanction!.valid < today()
+                      ? "Sanction expired"
+                      : "Your sanction letter is ready"}{" "}
+                    · {x.request.equipment} {x.request.model}
+                  </strong>
+                  <p>
+                    {x.partner} · {money(x.sanction!.amount)} · Valid through{" "}
+                    {x.sanction!.valid}
+                  </p>
+                  <button className="primary" onClick={() => pick(x.id)}>
+                    Review lender terms
+                  </button>
+                </div>
+              ))}
+          <small>Updates every 30 seconds while this page is open.</small>
           {loaded && !items.length && (
             <p>
               {data.role === "financier"
@@ -434,12 +600,28 @@ export default function Applications({
                 </small>
               </span>
               <span>{money(x.request.price)}</span>
-              <b>{x.stage} →</b>
+              <b>
+                {x.progress_stage === "NBFC_PENDING"
+                  ? "Awaiting lender"
+                  : x.progress_stage === "AGREEMENTS_PENDING"
+                    ? "Agreements & payment"
+                    : x.progress_stage === "DEPLOYMENT_IOT"
+                      ? "Delivery & commissioning"
+                      : x.stage}{" "}
+                →
+              </b>
             </button>
           ))}
         </section>
       ) : (
         <div key={item.id}>
+          <LeaseJourney
+            item={item}
+            data={data}
+            busy={busy}
+            download={download}
+            submit={(body) => post("/" + item.id + "/onboarding", body)}
+          />
           <section className="card">
             <div className="row">
               <h2>
@@ -447,33 +629,41 @@ export default function Applications({
               </h2>
               <strong>{item.stage}</strong>
             </div>
+            {item.credit_valid_until && (
+              <small>
+                Credit review valid through {item.credit_valid_until} · New
+                equipment is subject to an exposure check.
+              </small>
+            )}
             <p>
-              {item.partner || "NBFC pending"} · 60 months · KYC:{" "}
-              {item.verification.kyc} · MCA: {item.verification.mca}
+              {item.partner || "NBFC pending"} · KYC: {item.verification.kyc} ·
+              MCA: {item.verification.mca}
             </p>
-            <p className="rounded-lg bg-teal-50 p-3">
-              {
-                (
-                  {
-                    Submitted:
-                      "Axon will review the company details and supplier quote.",
-                    "Company review":
-                      "Axon is checking the documents before selecting an NBFC.",
-                    "Changes requested":
-                      "Awaiting customer corrections. Only the applicant can replace documents and resubmit.",
-                    "NBFC review":
-                      "The selected financing partner is reviewing the application.",
-                    "Offer ready":
-                      "The customer can now review the rental and five-year money-back conditions.",
-                    "Offer accepted":
-                      "Axon will link the signed lease to the assigned equipment.",
-                    "Lease activated":
-                      "The lease was linked. Check the signed agreement for refund eligibility.",
-                    Declined: "This request has closed.",
-                  } as Fields
-                )[item.stage]
-              }
-            </p>
+            {!item.sanction && (
+              <p className="rounded-lg bg-teal-50 p-3">
+                {
+                  (
+                    {
+                      Submitted:
+                        "Axon will review the company details and supplier quote.",
+                      "Company review":
+                        "Axon is checking the documents before selecting an NBFC.",
+                      "Changes requested":
+                        "Awaiting customer corrections. Only the applicant can replace documents and resubmit.",
+                      "NBFC review":
+                        "The selected financing partner is reviewing the application.",
+                      "Offer ready":
+                        "The customer can now review the rental and five-year money-back conditions.",
+                      "Offer accepted":
+                        "Axon will link the signed lease to the assigned equipment.",
+                      "Lease activated":
+                        "The lease was linked. Check the signed agreement for refund eligibility.",
+                      Declined: "This request has closed.",
+                    } as Fields
+                  )[item.stage]
+                }
+              </p>
+            )}
             <ol className="leaseTimeline">
               {item.history.map((h, i) => (
                 <li key={i}>
@@ -500,7 +690,7 @@ export default function Applications({
             {item.lease && (
               <p>
                 Equipment {item.lease.factory}/{item.lease.machine} · Started{" "}
-                {item.lease.start} · Five-year review due {item.lease.due}
+                {item.lease.start} · Due {item.lease.due}
               </p>
             )}
           </section>
@@ -559,7 +749,7 @@ export default function Applications({
               </small>
             </section>
           )}
-          {(start || review || offer || accept || activate) && (
+          {(start || review || lender || accept || activate) && (
             <form
               className="card"
               onSubmit={(e) => {
@@ -579,21 +769,19 @@ export default function Applications({
                     note: form.get("note"),
                     financier:
                       action === "forward" ? form.get("partner") : undefined,
-                    terms:
-                      action === "offer"
-                        ? Object.fromEntries(
-                            ["monthly", "deposit", "refund", "conditions"].map(
-                              (k) => [k, form.get(k)],
-                            ),
-                          )
-                        : undefined,
                     factory: asset?.factory,
                     machine: asset?.machine,
                   }),
                 );
               }}
             >
-              <h2>{review ? "Review outcome" : "Next step"}</h2>
+              <h2>
+                {lender
+                  ? "Lender corrections or decline"
+                  : review
+                    ? "Review outcome"
+                    : "Next step"}
+              </h2>
               {review && !allApproved && (
                 <small>
                   {corrections.length
@@ -623,39 +811,6 @@ export default function Applications({
                   </label>
                 </>
               )}
-              {offer && (
-                <>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {["monthly", "deposit", "refund"].map((k, i) => (
-                      <label key={k}>
-                        {
-                          [
-                            "Monthly rental (₹)",
-                            "Deposit (₹)",
-                            "Year 5 money back (₹)",
-                          ][i]
-                        }
-                        <input
-                          name={k}
-                          type="number"
-                          min={i === 1 ? 0 : 0.01}
-                          step="0.01"
-                          required
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <label>
-                    Money-back conditions, responsible party and exclusions
-                    <textarea
-                      name="conditions"
-                      minLength={10}
-                      maxLength={1500}
-                      required
-                    />
-                  </label>
-                </>
-              )}
               {activate && (
                 <label>
                   Assign the equipment under Admin → Equipment first, then link
@@ -679,7 +834,7 @@ export default function Applications({
                 />
               </label>
               <div className="row">
-                {(review || offer) && (
+                {(review || lender) && (
                   <>
                     <button disabled={busy} formNoValidate value="return">
                       Request changes
@@ -694,31 +849,29 @@ export default function Applications({
                     Decline offer
                   </button>
                 )}
-                <button
-                  className="primary"
-                  disabled={busy || (review && !allApproved)}
-                  value={
-                    start
-                      ? "review"
-                      : review
-                        ? "forward"
-                        : offer
-                          ? "offer"
+                {!lender && (
+                  <button
+                    className="primary"
+                    disabled={busy || (review && !allApproved)}
+                    value={
+                      start
+                        ? "review"
+                        : review
+                          ? "forward"
                           : accept
                             ? "accept"
                             : "activate"
-                  }
-                >
-                  {start
-                    ? "Begin company review"
-                    : review
-                      ? "Send to NBFC"
-                      : offer
-                        ? "Send offer"
+                    }
+                  >
+                    {start
+                      ? "Begin company review"
+                      : review
+                        ? "Send to NBFC"
                         : accept
                           ? "Accept offer"
                           : "Link active lease"}
-                </button>
+                  </button>
+                )}
               </div>
             </form>
           )}
